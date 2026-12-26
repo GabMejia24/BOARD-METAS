@@ -1,0 +1,660 @@
+/* Inter, Latin subset only: it covers Spanish and stands in where the system type is not Apple's. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  /* Keeps a focused control from ending up behind the tab bar. */
+  scroll-padding-bottom: 110px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+  font: 400 1rem/1.5 var(--font-text);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--font-title);
+  line-height: 1.15;
+}
+
+h1 {
+  /* The viewport limit keeps long words whole with large text on narrow phones. */
+  font-size: min(2rem, 13vw);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+/* The app moves focus to the heading after navigating; it is not a control. */
+h1:focus-visible {
+  outline: none;
+}
+
+/* Controls */
+
+.button {
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--seal);
+  color: var(--sheet);
+  font-weight: 650;
+}
+
+.button.secondary {
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.button.large {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 16px;
+  font-size: 1.0625rem;
+}
+
+.link {
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--link);
+  font-weight: 600;
+}
+
+.card {
+  padding: 18px;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Before entering: sign in, new password and setup */
+
+.entry {
+  /* Room above the logo; it shrinks on short screens, such as with the keyboard open. */
+  --lead: clamp(32px, 24vh, 176px);
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  height: calc(var(--lead) + 154px);
+  overflow: hidden;
+  -webkit-mask: linear-gradient(black 8%, transparent 94%);
+  mask: linear-gradient(black 8%, transparent 94%);
+}
+
+.tiles {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(9, 1fr);
+  align-content: start;
+  gap: 7px;
+  width: min(100vw, 400px);
+  padding: 9px 3.5px;
+}
+
+.tiles i {
+  aspect-ratio: 1;
+  border-radius: var(--radius-tile);
+  background: var(--tile);
+}
+
+.tiles i.sealed {
+  background: var(--seal);
+}
+
+.tiles i.strong {
+  background: var(--tile-strong);
+}
+
+.entry-body {
+  position: relative;
+  max-width: 400px;
+  margin: 0 auto;
+  padding: var(--lead) 24px calc(30px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.logo {
+  display: grid;
+  grid-template-columns: repeat(3, 16px);
+  grid-auto-rows: 16px;
+  place-content: center;
+  gap: 5px;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto;
+  border-radius: var(--radius-logo);
+  background: var(--seal);
+  box-shadow: var(--shadow-logo);
+}
+
+.logo i {
+  border-radius: 5px;
+  background: var(--sheet);
+  opacity: 0.5;
+}
+
+.logo i:nth-child(5) {
+  opacity: 1;
+}
+
+.entry h1 {
+  margin-top: 20px;
+  font-size: min(2.25rem, 12vw);
+}
+
+.entry .intro {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 1.0625rem;
+  line-height: 1.4;
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  margin-top: 28px;
+}
+
+.fields {
+  /* The labels sit inside the border, so their corners are 1px tighter. */
+  --radius-inner: calc(var(--radius-field) - 1px);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-field);
+  background: var(--sheet);
+  text-align: left;
+}
+
+.fields label {
+  display: block;
+  padding: 10px 18px 9px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.fields label + label {
+  border-top: 1px solid var(--field-border);
+}
+
+.fields label:first-child {
+  border-radius: var(--radius-inner) var(--radius-inner) 0 0;
+}
+
+.fields label:last-child {
+  border-radius: 0 0 var(--radius-inner) var(--radius-inner);
+}
+
+.fields label:only-child {
+  border-radius: var(--radius-inner);
+}
+
+.fields label:focus-within {
+  outline: 2px solid var(--seal);
+  outline-offset: -2px;
+}
+
+.fields input {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  outline: 0;
+}
+
+.message {
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.entry-body > .message {
+  margin-top: 20px;
+}
+
+.entry-body > .link {
+  display: block;
+  margin: 8px auto 0;
+}
+
+.entry .card {
+  margin-top: 28px;
+  text-align: left;
+}
+
+.entry ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+/* Short screens, such as with the keyboard open: drop the decoration so the form fits.
+   In em, so large text counts as a shorter screen too. */
+@media (max-height: 31em) {
+  .entry {
+    --lead: 12px;
+  }
+
+  .backdrop,
+  .logo {
+    display: none;
+  }
+
+  .entry h1 {
+    margin-top: 0;
+  }
+}
+
+.loading {
+  padding: 48px 20px;
+  text-align: center;
+}
+
+/* Frame: floating tab bar on phones, sidebar from 900px */
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.screen {
+  flex: 1;
+  min-width: 0;
+  padding: 34px 18px calc(116px + env(safe-area-inset-bottom));
+}
+
+.nav {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  left: calc(14px + env(safe-area-inset-left));
+  z-index: 1;
+  display: flex;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 4px;
+  border-radius: var(--radius-bar);
+  background: var(--glass);
+  box-shadow: var(--shadow-bar);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+}
+
+.nav a {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+  border-radius: var(--radius-hero);
+  color: var(--muted);
+  /* Capped like a native tab bar, so large text does not push the tabs off screen. */
+  font-size: min(0.75rem, 14px);
+  text-align: center;
+  text-decoration: none;
+}
+
+.nav a:focus-visible {
+  outline-offset: -2px;
+}
+
+.nav a[aria-current='page'] {
+  background: var(--tint);
+  color: var(--link);
+  font-weight: 650;
+}
+
+.nav svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto 3px;
+}
+
+.nav .nav-years {
+  display: none;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .nav {
+    background: var(--sheet);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .nav {
+    background: var(--sheet);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .nav {
+    position: sticky;
+    top: 12px;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    flex: none;
+    flex-direction: column;
+    align-self: flex-start;
+    gap: 3px;
+    width: 11rem;
+    height: calc(100vh - 24px);
+    height: calc(100dvh - 24px);
+    margin: 12px 0 12px 12px;
+    padding: 22px 12px;
+    overflow-y: auto;
+    border-radius: var(--radius-card);
+    background: var(--side);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .nav a,
+  .nav .nav-years {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-nav);
+    font-size: 0.9375rem;
+    text-align: left;
+  }
+
+  .nav svg {
+    flex: none;
+    margin: 0;
+  }
+
+  .screen {
+    padding: 34px 32px;
+  }
+}
+
+/* Screens */
+
+.screen > * {
+  max-width: 560px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.header h1 {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pill,
+.settings {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pill {
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings {
+  color: var(--link);
+}
+
+.screen > .card {
+  margin-top: 22px;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.card .button {
+  margin-top: 16px;
+}
+
+.screen > .notice {
+  margin: 0 0 20px;
+}
+
+.screen > .intro {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.current-year {
+  margin-top: 22px;
+  padding: 22px;
+  border-radius: var(--radius-hero);
+  background: var(--seal);
+  color: var(--sheet);
+}
+
+.current-year b {
+  display: block;
+  font: 780 min(3.375rem, 20vw) / 1 var(--font-title);
+  letter-spacing: -0.04em;
+}
+
+.current-year span {
+  display: block;
+  margin-top: 8px;
+}
+
+.group {
+  margin-top: 26px;
+  padding: 0 0 9px 4px;
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+}
+
+.years {
+  padding: 0 16px;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+  list-style: none;
+}
+
+.years li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.years li:last-child {
+  border-bottom: 0;
+}
+
+.years em {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.note {
+  padding: 14px 4px 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+  font-size: 0.9375rem;
+}
+
+/* Seal */
+
+.mark {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 46px;
+}
+
+.seal,
+.slot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.seal {
+  background: var(--seal);
+  color: var(--sheet);
+}
+
+.slot {
+  border: 2px solid var(--outline);
+  color: var(--muted);
+}
+
+.stamping .seal {
+  animation: stamp 0.36s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+
+.stamping::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--seal);
+  border-radius: 50%;
+  animation: ripple 0.5s ease-out forwards;
+}
+
+@keyframes stamp {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .stamping::after {
+    display: none;
+  }
+}
