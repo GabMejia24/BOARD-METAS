@@ -25,9 +25,10 @@ describe('edition', () => {
       .filter((file) => /\.(tsx?|css)$/.test(file))
       .filter((file) => !/\.test\.|^src\/test\//.test(file) && file !== 'src/lib/edition.ts');
     expect(sources.length).toBeGreaterThan(10);
-    const offenders = [...sources, 'index.html', 'vite.config.ts'].filter((file) =>
-      fs.readFileSync(file, 'utf8').includes(String(CURRENT_YEAR)),
-    );
+    const offenders = [...sources, 'index.html', 'vite.config.ts'].filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return [CURRENT_YEAR, LAST_YEAR].some((year) => text.includes(String(year)));
+    });
     expect(offenders).toEqual([]);
   });
 

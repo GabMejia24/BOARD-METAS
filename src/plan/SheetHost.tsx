@@ -1,0 +1,77 @@
+import { type ReactNode, useRef } from 'react';
+import { FrequencySheet, MoveSheet, RemoveSheet, RestoreSheet } from '@/plan/sheets/ActionSheets';
+import { ArchivedSheet } from '@/plan/sheets/ArchivedSheet';
+import { AreaSheet, RemoveAreaSheet, RestoreAreaSheet } from '@/plan/sheets/AreaSheets';
+import { EditActionSheet } from '@/plan/sheets/EditActionSheet';
+import { GoalSheet } from '@/plan/sheets/GoalSheet';
+import { NewActionSheet } from '@/plan/sheets/NewActionSheet';
+import { RewardSheet } from '@/plan/sheets/RewardSheet';
+import type { Action, PlanData } from '@/plan/types';
+import type { SheetRequest, useSheet } from '@/plan/useSheet';
+
+/** Keeps the last value seen: a sheet must stay up while the thing it just deleted disappears. */
+function WithAction({ data, id, children }: { data: PlanData; id: string; children: (action: Action) => ReactNode }) {
+  const found = data.actions.find((a) => a.id === id);
+  const last = useRef(found);
+  if (found) last.current = found;
+  return last.current ? children(last.current) : null;
+}
+
+type Props = { data: PlanData } & ReturnType<typeof useSheet>;
+
+export function SheetHost({ data, sheet, show, close }: Props) {
+  if (!sheet) return null;
+  // Nothing of a closed year is edited; only the vision, and the archive can be read.
+  if (data.plan?.status === 'closed' && sheet.type !== 'goal' && sheet.type !== 'archived') return null;
+  return <Content key={JSON.stringify(sheet)} data={data} sheet={sheet} show={show} close={close} />;
+}
+
+function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) {
+  const forAction = (id: string, render: (action: Action) => ReactNode) => (
+    <WithAction data={data} id={id}>
+      {render}
+    </WithAction>
+  );
+
+  switch (sheet.type) {
+    case 'goal':
+      return <GoalSheet data={data} onClose={close} />;
+    case 'area':
+      return (
+        <AreaSheet
+          data={data}
+          position={sheet.position}
+          onClose={close}
+          onRemove={(areaId) => show({ type: 'removeArea', areaId })}
+        />
+      );
+    case 'removeArea':
+      return <RemoveAreaSheet data={data} areaId={sheet.areaId} onClose={close} />;
+    case 'newAction':
+      return <NewActionSheet data={data} areaId={sheet.areaId} position={sheet.position} onClose={close} />;
+    case 'editAction':
+      return forAction(sheet.actionId, (action) => <EditActionSheet data={data} action={action} onClose={close} />);
+    case 'frequency':
+      return forAction(sheet.actionId, (action) => <FrequencySheet data={data} action={action} onClose={close} />);
+    case 'move':
+      return forAction(sheet.actionId, (action) => <MoveSheet data={data} action={action} onClose={close} />);
+    case 'remove':
+      return forAction(sheet.actionId, (action) => <RemoveSheet data={data} action={action} onClose={close} />);
+    case 'restore':
+      return forAction(sheet.actionId, (action) => <RestoreSheet data={data} action={action} onClose={close} />);
+    case 'archived':
+      return (
+        <ArchivedSheet
+          data={data}
+          areaId={sheet.areaId}
+          onClose={close}
+          onRestore={(actionId) => show({ type: 'restore', actionId })}
+          onRestoreArea={(areaId) => show({ type: 'restoreArea', areaId })}
+        />
+      );
+    case 'restoreArea':
+      return <RestoreAreaSheet data={data} areaId={sheet.areaId} onClose={close} />;
+    case 'reward':
+      return <RewardSheet data={data} onClose={close} />;
+  }
+}

@@ -7,6 +7,9 @@ import { createSafeStorage, createSessionGuard, type SessionGuard } from '@/auth
 import { SignInScreen } from '@/auth/SignInScreen';
 import { authStorageKey } from '@/auth/storageKey';
 import type { Config } from '@/lib/config';
+import type { DataClient } from '@/plan/api';
+import { PlanProvider } from '@/plan/PlanProvider';
+import { GuideScreen } from '@/screens/GuideScreen';
 import { MandalaScreen } from '@/screens/MandalaScreen';
 import { ReviewScreen } from '@/screens/ReviewScreen';
 import { RewardsScreen } from '@/screens/RewardsScreen';
@@ -18,7 +21,7 @@ import { Shell } from '@/shell/Shell';
 
 export type AppProps = {
   config: Config;
-  client?: Client;
+  client?: Client & DataClient;
   link?: AuthLink;
   allowSignup?: boolean;
   sessions?: SessionGuard;
@@ -31,7 +34,7 @@ export function App({ config, client, ...props }: AppProps) {
   return <ConnectedApp url={config.url} client={client} {...props} />;
 }
 
-type ConnectedProps = Omit<AppProps, 'config' | 'client'> & { url: string; client: Client };
+type ConnectedProps = Omit<AppProps, 'config' | 'client'> & { url: string; client: Client & DataClient };
 
 function ConnectedApp({ url, client, link, sessions, allowSignup = false }: ConnectedProps) {
   const [guard] = useState(() => sessions ?? createSessionGuard(createSafeStorage(), authStorageKey(url)));
@@ -39,13 +42,13 @@ function ConnectedApp({ url, client, link, sessions, allowSignup = false }: Conn
   return (
     <AuthProvider client={client} recoveryLink={link?.recovery} failedLink={link?.error} sessions={guard}>
       <BrowserRouter basename={import.meta.env.BASE_URL}>
-        <Screens allowSignup={allowSignup} />
+        <Screens client={client} allowSignup={allowSignup} />
       </BrowserRouter>
     </AuthProvider>
   );
 }
 
-function Screens({ allowSignup }: { allowSignup: boolean }) {
+function Screens({ client, allowSignup }: { client: DataClient; allowSignup: boolean }) {
   const { status, userId } = useAuth();
 
   if (status === 'loading') {
@@ -58,17 +61,22 @@ function Screens({ allowSignup }: { allowSignup: boolean }) {
   if (status === 'signedOut') return <SignInScreen allowSignup={allowSignup} />;
   if (status === 'recovering') return <NewPasswordScreen key={userId} />;
 
+  // Keyed by account, so nothing of one person's plan reaches the next.
   return (
-    <Routes>
-      <Route element={<Shell />}>
-        <Route path="/" element={<TodayScreen />} />
-        <Route path="/mandala" element={<MandalaScreen />} />
-        <Route path="/premios" element={<RewardsScreen />} />
-        <Route path="/revision" element={<ReviewScreen />} />
-        <Route path="/anos" element={<YearsScreen />} />
-        <Route path="/ajustes" element={<SettingsScreen />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <PlanProvider key={userId} client={client}>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route path="/" element={<TodayScreen />} />
+          <Route path="/guia" element={<GuideScreen />} />
+          <Route path="/mandala" element={<MandalaScreen />} />
+          <Route path="/mandala/:bloque" element={<MandalaScreen />} />
+          <Route path="/premios" element={<RewardsScreen />} />
+          <Route path="/revision" element={<ReviewScreen />} />
+          <Route path="/anos" element={<YearsScreen />} />
+          <Route path="/ajustes" element={<SettingsScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </PlanProvider>
   );
 }

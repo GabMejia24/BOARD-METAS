@@ -17,6 +17,9 @@
   /* Translucent surfaces: the tab bar, and the tint of soft buttons and the active tab. */
   --glass: #ffffffe6;
   --tint: #7676801f;
+  /* Empty mandala squares, and what a modal sheet covers. */
+  --empty: #f7f7f9;
+  --scrim: #1c1c1e66;
 
   --shadow-bar: 0 0 0 0.5px #00000012, 0 10px 30px #00000021;
   --shadow-logo: 0 14px 30px #d6331f52;

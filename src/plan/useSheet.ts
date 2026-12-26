@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+
+export type SheetRequest =
+  | { type: 'goal' }
+  | { type: 'area'; position: number }
+  | { type: 'removeArea'; areaId: string }
+  | { type: 'newAction'; areaId: string; position: number }
+  | { type: 'editAction'; actionId: string }
+  | { type: 'frequency'; actionId: string }
+  | { type: 'move'; actionId: string }
+  | { type: 'remove'; actionId: string }
+  | { type: 'archived'; areaId?: string }
+  | { type: 'restore'; actionId: string }
+  | { type: 'restoreArea'; areaId: string }
+  | { type: 'reward' };
+
+type SheetState = { sheet?: SheetRequest } | null;
+
+/**
+ * The open sheet lives in the history entry, so the phone's Back button closes it.
+ * Focus goes back to whatever opened it.
+ */
+export function useSheet() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const sheet = (location.state as SheetState)?.sheet;
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  const open = sheet !== undefined;
+  // Closing twice would leave the screen.
+  const closing = useRef(false);
+
+  useEffect(() => {
+    closing.current = false;
+    if (wasOpen.current && !open) {
+      const target = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('main h1');
+      target?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open, location.key]);
+
+  const address = location.pathname + location.search;
+
+  const show = useCallback(
+    (request: SheetRequest) => {
+      if (open) {
+        void navigate(address, { replace: true, state: { sheet: request } });
+      } else {
+        opener.current = document.activeElement as HTMLElement | null;
+        void navigate(address, { state: { sheet: request } });
+      }
+    },
+    [navigate, address, open],
+  );
+
+  const close = useCallback(() => {
+    if (!open || closing.current) return;
+    closing.current = true;
+    void navigate(-1);
+  }, [navigate, open]);
+
+  return { sheet, show, close };
+}

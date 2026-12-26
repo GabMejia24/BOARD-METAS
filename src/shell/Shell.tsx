@@ -36,7 +36,7 @@ export function Shell() {
     <div className="shell">
       <nav className="nav">
         {SECTIONS.map(({ to, label, icon }) => (
-          <NavLink key={to} to={to} end>
+          <NavLink key={to} to={to} end={to === '/'}>
             <Icon name={icon} />
             {label}
           </NavLink>

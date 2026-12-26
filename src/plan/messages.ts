@@ -1,0 +1,49 @@
+import type { ApiError } from '@/plan/api';
+
+export const NEEDS_CONNECTION = 'Necesitas conexión para guardar cambios.';
+export const LOAD_FAILED = 'No se pudo cargar tu plan. Revisa tu conexión y vuelve a intentarlo.';
+export const REFRESHED = 'Actualizamos tu plan. Revísalo y vuelve a guardar.';
+const UNKNOWN = 'No se pudo guardar. Inténtalo de nuevo en un momento.';
+
+const MESSAGES: Record<string, string> = {
+  not_found: 'Eso ya no está. Revisa la pantalla e inténtalo otra vez.',
+  plan_closed: 'Este año está cerrado y ya no se puede cambiar.',
+  other_year_open: 'Tienes otro año sin cerrar. Ciérralo antes de preparar este.',
+  year_not_available: 'Todavía no puedes preparar ese año. Vuelve más adelante.',
+  plan_incomplete: 'Faltan cosas: escribe tu meta, añade una acción y un premio.',
+  day_one_not_available: 'Solo puedes contar desde el 1 de enero durante enero. Quita esa opción.',
+  year_over: 'Ese año ya terminó. Ya no se pueden añadir cosas ni activarlo.',
+  plan_already_active: 'Tu año ya está activo. No hace falta activarlo otra vez.',
+  action_archived: 'Esta acción está archivada. Recupérala para cambiarla.',
+  action_not_archived: 'Esta acción ya está en tu mandala. No hace falta recuperarla.',
+  area_archived: 'Esta área está archivada. Elige otra.',
+  objective_completed: 'Este objetivo ya está cumplido, así que sus pasos no se cambian.',
+  plan_not_active: 'Podrás marcar pasos cuando actives tu año.',
+  frequency_change_too_late: 'Ya no queda ningún lunes este año para cambiar la frecuencia.',
+  steps_changed: 'Los pasos cambiaron mientras tanto. Revísalos y vuelve a ordenarlos.',
+  square_taken: 'Esa casilla ya está ocupada. Elige otra.',
+  invalid_timezone: 'No reconocemos la zona horaria de tu dispositivo. Revísala en sus ajustes.',
+  wrong_action_kind: 'Eso no se puede hacer con este tipo de acción.',
+  due_on_outside_plan_year: 'La fecha límite debe caer dentro del año. Elige otra.',
+  due_on_before_starts_on: 'La fecha límite no puede ser anterior al día en que empieza. Elige otra.',
+  starts_on_too_early: 'Esa fecha de inicio es demasiado antigua. Elige otra.',
+  date_changed: 'La fecha desde la que vale cambió. Mira la nueva y confirma otra vez.',
+  place_changed: 'Ese lugar cambió mientras tanto. Revísalo y vuelve a intentarlo.',
+  area_not_archived: 'Esta área ya está en tu mandala. No hace falta recuperarla.',
+  action_has_history: 'Esta acción ya tiene registros, así que no se borra. Puedes archivarla.',
+};
+
+export function isConnectionError(error: unknown) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const message = (error as Partial<ApiError> | null)?.message ?? '';
+  return /fetch|network|load failed/i.test(message);
+}
+
+export function errorMessage(error: unknown): string {
+  if (isConnectionError(error)) return NEEDS_CONNECTION;
+  const { code, message } = (error ?? {}) as Partial<ApiError>;
+  if (message && Object.hasOwn(MESSAGES, message)) return MESSAGES[message]!;
+  // Two places taken at once, usually because another device got there first.
+  if (code === '23P01' || code === '23505') return 'Ese lugar ya está ocupado. Elige otro.';
+  return UNKNOWN;
+}

@@ -1,53 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest';
+import { createDb } from './db.ts';
+
+export { createDb };
 
 export const USER_A = '00000000-0000-4000-8000-00000000000a';
 export const USER_B = '00000000-0000-4000-8000-00000000000b';
-
-/**
- * The parts of Supabase the migration relies on. `migrator` stands in for
- * Supabase's `postgres` role: not a superuser, owns the public tables. New objects
- * it creates get the broad default privileges Supabase hands out, so the
- * migration's `revoke` is really exercised. `auth_admin` stands in for the role
- * that deletes accounts and has no rights at all on `public`.
- */
-const SUPABASE_STUB = `
-  create role anon nologin;
-  create role authenticated nologin;
-  create role migrator nologin;
-  create role auth_admin nologin;
-
-  create schema auth;
-  create table auth.users (id uuid primary key);
-  create function auth.uid() returns uuid language sql stable as $$
-    select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
-  $$;
-  grant usage on schema auth to anon, authenticated, migrator, auth_admin;
-  grant select, references on auth.users to migrator;
-  grant select, delete on auth.users to auth_admin;
-
-  grant usage, create on schema public to migrator;
-  grant usage on schema public to anon, authenticated;
-  alter default privileges for role migrator in schema public
-    grant all on tables to anon, authenticated;
-  alter default privileges for role migrator in schema public
-    grant all on sequences to anon, authenticated;
-  alter default privileges for role migrator in schema public
-    grant all on functions to anon, authenticated;
-`;
-
-export async function createDb(): Promise<PGlite> {
-  const db = await PGlite.create();
-  await db.exec(SUPABASE_STUB);
-  const dir = new URL('../migrations/', import.meta.url);
-  await db.exec('set role migrator');
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
-    await db.exec(readFileSync(new URL(file, dir), 'utf8'));
-  }
-  await db.exec('reset role');
-  return db;
-}
 
 /** One database per test file; every test runs in a transaction that is rolled back. */
 export function useDb<T>(seed: (db: PGlite) => Promise<T>): () => { db: PGlite; data: T } {
@@ -71,12 +29,15 @@ export function useDb<T>(seed: (db: PGlite) => Promise<T>): () => { db: PGlite; 
   };
 }
 
-/** A signed-in user id, the anonymous role, or the unrestricted superuser. */
-export type Actor = { user: string } | 'anon' | 'auth_admin' | 'superuser';
+/**
+ * A signed-in user id, the authenticated role without a session, the anonymous
+ * role, or the unrestricted superuser.
+ */
+export type Actor = { user: string } | 'no_session' | 'anon' | 'auth_admin' | 'superuser';
 
 async function become(db: PGlite, actor: Actor): Promise<void> {
   if (actor === 'superuser') return;
-  const role = typeof actor === 'string' ? actor : 'authenticated';
+  const role = typeof actor !== 'string' || actor === 'no_session' ? 'authenticated' : actor;
   const claims = typeof actor === 'string' ? '' : JSON.stringify({ sub: actor.user, role });
   await db.query("select set_config('request.jwt.claims', $1, true)", [claims]);
   await db.exec(`set local role ${role}`);
@@ -181,6 +142,12 @@ export async function seedYear(db: PGlite, user: string, year: number): Promise<
     action_id: habit,
     starts_on: `${year}-02-01`,
     ends_on: `${year}-02-07`,
+  });
+  await insert(db, 'action_archives', {
+    ...own,
+    action_id: habit,
+    archived_at: `${year}-01-03T12:00:00Z`,
+    restored_at: `${year}-01-04T12:00:00Z`,
   });
   await insert(db, 'habit_logs', {
     ...own,

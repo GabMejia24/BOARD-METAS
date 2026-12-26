@@ -367,14 +367,14 @@ describe('navigation', () => {
   });
 
   it.each([
-    ['Mandala', 'Mi plan 2027', /tu meta central/],
+    ['Mandala', 'Mi plan 2027', /Prepara tu 2027/],
     ['Premios', 'Premios', /tus premios/],
     ['Revisión', 'Tu semana', /repasarás cada semana/],
   ])('opens %s with its title and empty state', async (name, heading, empty) => {
     const { user } = setup({ signedIn: true });
     await user.click(await screen.findByRole('link', { name }));
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-    expect(screen.getByText(empty)).toBeInTheDocument();
+    expect(await screen.findByText(empty)).toBeInTheDocument();
     expect(screen.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Hoy' })).not.toHaveAttribute('aria-current');
     expect(document.title).toBe(`${name} · Mi plan 2027`);
@@ -386,7 +386,7 @@ describe('navigation', () => {
     setup({ signedIn: true });
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Martes 4 de marzo');
-    expect(screen.getByText(/hábitos que tocan hoy/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Empezar la guía' })).toHaveAttribute('href', '/guia');
     expect(document.title).toBe('Hoy · Mi plan 2027');
     vi.setSystemTime(new Date(2031, 2, 5, 8, 0));
     act(() => void document.dispatchEvent(new Event('visibilitychange')));

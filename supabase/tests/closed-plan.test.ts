@@ -30,7 +30,7 @@ describe('a closed year', () => {
     const { db, data } = context();
     await close(db, data.a.plan);
     const tables = await yearTables(db);
-    expect(tables).toHaveLength(9);
+    expect(tables).toHaveLength(10);
     for (const table of tables) {
       const where = `where plan_id = '${data.a.plan}'`;
       for (const sql of [
@@ -64,22 +64,18 @@ describe('a closed year', () => {
   it('rejects every direct write its owner is otherwise allowed', async () => {
     const { db, data } = context();
     await close(db, data.a.plan);
-    const { plan, area, objective } = data.a;
+    const { plan, objective } = data.a;
     const writes: [string, unknown[]][] = [
       ["update public.year_plans set central_goal = 'x' where id = $1", [plan]],
       ["insert into public.areas (plan_id, position, name, icon) values ($1, 2, 'X', 'x')", [plan]],
       ["update public.areas set name = 'X' where plan_id = $1", [plan]],
-      [
-        `insert into public.actions (plan_id, area_id, position, kind, title, icon, starts_on)
-         values ($1, $2, 3, 'habit', 'X', 'x', '2027-01-01')`,
-        [plan, area],
-      ],
       ["update public.actions set title = 'X' where plan_id = $1", [plan]],
       [
         "insert into public.objective_steps (plan_id, action_id, position, title) values ($1, $2, 2, 'X')",
         [plan, objective],
       ],
       ['update public.objective_steps set done = true where plan_id = $1', [plan]],
+      ['delete from public.objective_steps where plan_id = $1', [plan]],
       ["insert into public.rewards (plan_id, name, icon, cost) values ($1, 'X', 'x', 1)", [plan]],
       ['update public.rewards set cost = 1 where plan_id = $1', [plan]],
       ["insert into public.weekly_reviews (plan_id, week_start) values ($1, '2027-02-01')", [plan]],

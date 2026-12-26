@@ -9,25 +9,43 @@ const b = { user: USER_B };
 /** The only direct writes a signed-in user may make. A table not listed here is read-only. */
 const WRITES: Record<string, { insert: string[]; update: string[] }> = {
   vision: { insert: ['body'], update: ['body'] },
-  year_plans: { insert: ['central_goal', 'timezone', 'year'], update: ['central_goal'] },
-  areas: { insert: ['icon', 'name', 'plan_id', 'position'], update: ['icon', 'name', 'position'] },
+  year_plans: { insert: [], update: ['central_goal'] },
+  areas: { insert: ['icon', 'name', 'plan_id', 'position'], update: ['icon', 'name'] },
   rewards: {
     insert: ['archived_at', 'cost', 'icon', 'name', 'plan_id'],
     update: ['archived_at', 'cost', 'icon', 'name'],
   },
-  actions: {
-    insert: ['area_id', 'due_on', 'icon', 'kind', 'plan_id', 'position', 'size', 'starts_on', 'title'],
-    update: ['due_on', 'icon', 'size', 'title'],
-  },
+  actions: { insert: [], update: ['due_on', 'icon', 'size', 'title'] },
   objective_steps: {
-    insert: ['action_id', 'done', 'plan_id', 'position', 'title'],
-    update: ['done', 'position', 'title'],
+    insert: ['action_id', 'plan_id', 'position', 'title'],
+    update: ['done', 'title'],
   },
   weekly_reviews: {
     insert: ['adjust', 'hindered', 'plan_id', 'week_start', 'worked'],
     update: ['adjust', 'hindered', 'worked'],
   },
 };
+
+/** Steps are the only rows a client may delete. */
+const DELETABLE = ['objective_steps'];
+
+/** The security definer functions: the only ones allowed to skip RLS. */
+const CALLABLE = [
+  'activate_year',
+  'archive_action',
+  'create_habit',
+  'create_objective',
+  'delete_unused_action',
+  'frequency_change_date',
+  'move_action',
+  'move_area',
+  'remove_area',
+  'reorder_steps',
+  'restore_action',
+  'restore_area',
+  'set_habit_frequency',
+  'start_plan',
+];
 
 const PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 
@@ -61,6 +79,7 @@ async function snapshot(db: PGlite, table: string): Promise<string[]> {
 describe('every public table', () => {
   it('includes all the tables of the design', async () => {
     expect(await publicTables(context().db)).toEqual([
+      'action_archives',
       'actions',
       'areas',
       'habit_logs',
@@ -104,7 +123,9 @@ describe('every public table', () => {
     const { db } = context();
     for (const table of await publicTables(db)) {
       const expected = WRITES[table] ?? { insert: [], update: [] };
-      expect(await tablePrivileges(db, 'authenticated', table), table).toEqual(['SELECT']);
+      expect(await tablePrivileges(db, 'authenticated', table), table).toEqual(
+        DELETABLE.includes(table) ? ['SELECT', 'DELETE'] : ['SELECT'],
+      );
       expect(await columnsWith(db, 'authenticated', table, 'INSERT'), table).toEqual(expected.insert);
       expect(await columnsWith(db, 'authenticated', table, 'UPDATE'), table).toEqual(expected.update);
       expect(await columnsWith(db, 'authenticated', table, 'REFERENCES'), table).toEqual([]);
@@ -139,7 +160,12 @@ describe('every public table', () => {
         );
         expect(result.affected, `${table}.${column}`).toBe(0);
       }
-      await fails(db, b, `delete from public.${table}`, [], '42501', `permission denied for table ${table}`);
+      if (DELETABLE.includes(table)) {
+        const deleted = await run(db, b, `delete from public.${table} where user_id = $1`, [USER_A]);
+        expect(deleted.affected, table).toBe(0);
+      } else {
+        await fails(db, b, `delete from public.${table}`, [], '42501', `permission denied for table ${table}`);
+      }
       await fails(
         db,
         b,
@@ -185,64 +211,58 @@ describe('every public table', () => {
 });
 
 describe('every public function', () => {
-  it('pins search_path, is not security definer and is closed to anon', async () => {
+  it('pins search_path and is closed to anon', async () => {
     const { rows } = await context().db.query(
       `select proname from pg_proc
         where pronamespace = 'public'::regnamespace
-          and (prosecdef
-            or not coalesce(proconfig @> array['search_path=""'], false)
+          and (not coalesce(proconfig @> array['search_path=""'], false)
             or has_function_privilege('anon', oid, 'execute'))`,
     );
     expect(rows).toEqual([]);
   });
 
-  it('lets authenticated call only the date functions', async () => {
+  it('is security definer only for the listed functions', async () => {
+    const { rows } = await context().db.query<{ proname: string }>(
+      "select proname from pg_proc where pronamespace = 'public'::regnamespace and prosecdef order by 1",
+    );
+    expect(rows.map((row) => row.proname)).toEqual(CALLABLE);
+  });
+
+  it('lets authenticated call only those and the date functions', async () => {
     const { rows } = await context().db.query<{ proname: string }>(
       `select proname from pg_proc
         where pronamespace = 'public'::regnamespace
           and has_function_privilege('authenticated', oid, 'execute')
         order by 1`,
     );
-    expect(rows.map((row) => row.proname)).toEqual(['can_mark', 'local_date', 'week_quota', 'week_start']);
+    expect(rows.map((row) => row.proname)).toEqual(
+      [...CALLABLE, 'can_mark', 'local_date', 'week_quota', 'week_start'].sort(),
+    );
   });
 });
 
 describe('writes a signed-in user can make', () => {
-  it('fills user_id by itself through the whole year', async () => {
+  it('fills user_id by itself in every direct write', async () => {
     const { db, data } = context();
-    const plan = await run<{ id: string; status: string; user_id: string }>(
+    const { plan, objective } = data.a;
+    const area = await run<{ user_id: string }>(
       db,
       a,
-      "insert into public.year_plans (year, central_goal, timezone) values (2028, 'Meta', 'UTC') returning *",
+      "insert into public.areas (plan_id, position, name, icon) values ($1, 2, 'Salud', 'heart') returning user_id",
+      [plan],
     );
-    expect(plan.rows[0]).toMatchObject({ status: 'preparation', user_id: USER_A });
-    const planId = plan.rows[0]?.id;
-    const area = await run<{ id: string }>(
+    const step = await run<{ user_id: string }>(
       db,
       a,
-      "insert into public.areas (plan_id, position, name, icon) values ($1, 1, 'Salud', 'heart') returning id",
-      [planId],
-    );
-    const action = await run<{ id: string }>(
-      db,
-      a,
-      `insert into public.actions (plan_id, area_id, position, kind, title, icon, starts_on, due_on, size)
-       values ($1, $2, 1, 'objective', 'Leer', 'book', '2028-01-01', '2028-12-31', 'large') returning id`,
-      [planId, area.rows[0]?.id],
-    );
-    await run(
-      db,
-      a,
-      "insert into public.objective_steps (plan_id, action_id, position, title) values ($1, $2, 1, 'Paso')",
-      [planId, action.rows[0]?.id],
+      "insert into public.objective_steps (plan_id, action_id, position, title) values ($1, $2, 2, 'Paso') returning user_id",
+      [plan, objective],
     );
     await run(db, a, "insert into public.rewards (plan_id, name, icon, cost) values ($1, 'Cena', 'food', 1500)", [
-      planId,
+      plan,
     ]);
-    await run(db, a, "insert into public.weekly_reviews (plan_id, week_start) values ($1, '2028-01-03')", [planId]);
-    const updated = await run(db, a, "update public.year_plans set central_goal = 'Otra' where id = $1", [
-      data.a.plan,
-    ]);
+    await run(db, a, "insert into public.weekly_reviews (plan_id, week_start) values ($1, '2027-01-11')", [plan]);
+    expect([...area.rows, ...step.rows]).toEqual([{ user_id: USER_A }, { user_id: USER_A }]);
+    const updated = await run(db, a, "update public.year_plans set central_goal = 'Otra' where id = $1", [plan]);
     expect(updated.affected).toBe(1);
   });
 
@@ -261,6 +281,15 @@ describe('writes a signed-in user can make', () => {
     ["update public.year_plans set closed_at = now()", 'year_plans'],
     ["update public.year_plans set timezone = 'UTC'", 'year_plans'],
     ["insert into public.year_plans (year, status) values (2029, 'active')", 'year_plans'],
+    ['insert into public.year_plans (year) values (2029)', 'year_plans'],
+    ['insert into public.actions default values', 'actions'],
+    ['update public.areas set position = 2', 'areas'],
+    ['update public.areas set archived_at = now()', 'areas'],
+    ['update public.objective_steps set position = 2', 'objective_steps'],
+    ['insert into public.objective_steps (done) values (true)', 'objective_steps'],
+    ['insert into public.action_archives default values', 'action_archives'],
+    ['delete from public.actions', 'actions'],
+    ['delete from public.areas', 'areas'],
     ["update public.actions set completed_on = '2027-03-01'", 'actions'],
     ['update public.actions set points_awarded = 400', 'actions'],
     ['update public.actions set archived_at = now()', 'actions'],
@@ -290,13 +319,11 @@ describe('writing into the plan of another account', () => {
     await fails(db, b, sql, [data.a.plan], '23503', `${table}_plan_id_user_id_fkey`);
   });
 
-  it('B cannot hang actions or steps from rows of A, in either plan', async () => {
+  it('B cannot hang steps from rows of A', async () => {
     const { db, data } = context();
-    const action = `insert into public.actions (plan_id, area_id, position, kind, title, icon, starts_on)
-      values ($1, $2, 5, 'habit', 'X', 'x', '2027-01-01')`;
-    await fails(db, b, action, [data.a.plan, data.a.area], '23503', 'violates foreign key constraint');
-    await fails(db, b, action, [data.b.plan, data.a.area], '23503', 'actions_area_id_plan_id_fkey');
     const step = `insert into public.objective_steps (plan_id, action_id, position, title) values ($1, $2, 9, 'X')`;
+    await fails(db, b, step, [data.a.plan, data.a.objective], '23503', 'violates foreign key constraint');
     await fails(db, b, step, [data.b.plan, data.a.objective], '23503', 'objective_steps_action_id_plan_id_fkey');
+
   });
 });

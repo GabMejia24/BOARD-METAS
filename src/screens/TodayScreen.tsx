@@ -1,41 +1,65 @@
-import { useEffect, useState } from 'react';
+import { CURRENT_YEAR } from '@/lib/edition';
+import { deviceTimeZone, formatDay, formatWeekday, useToday } from '@/plan/dates';
+import { GuideInvite } from '@/plan/GuideInvite';
+import { activeActions, capitalize, frequencyState, frequencyWords } from '@/plan/logic';
+import { PlanGate } from '@/plan/PlanGate';
+import { usePlan } from '@/plan/PlanProvider';
+import type { PlanData } from '@/plan/types';
 import { Screen } from '@/screens/Screen';
-
-const weekdayFormat = new Intl.DateTimeFormat('es', { weekday: 'long' });
-const dayFormat = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long' });
-
-/** The current date, kept fresh when an open app crosses midnight or comes back to the front. */
-function useToday() {
-  const [today, setToday] = useState(() => new Date());
-
-  useEffect(() => {
-    const refresh = () => setToday(new Date());
-    const timer = window.setInterval(refresh, 60_000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, []);
-
-  return today;
-}
+import { iconName } from '@/ui/iconName';
+import { Seal } from '@/ui/Seal';
 
 export function TodayScreen() {
-  const today = useToday();
-  const weekday = weekdayFormat.format(today);
+  const { state } = usePlan();
+  const zone = (state.status === 'ready' && state.data.plan?.timezone) || deviceTimeZone();
+  const today = useToday(zone);
 
   return (
     <Screen
       title="Hoy"
       heading={
         <>
-          {weekday.charAt(0).toUpperCase() + weekday.slice(1)} <br />
-          {dayFormat.format(today)}
+          {capitalize(formatWeekday(today))} <br />
+          {formatDay(today)}
         </>
       }
     >
-      <p className="card empty">Aquí verás los hábitos que tocan hoy y los objetivos que se acercan.</p>
+      <PlanGate>{(data) => <Today data={data} today={today} />}</PlanGate>
     </Screen>
+  );
+}
+
+function Today({ data, today }: { data: PlanData; today: string }) {
+  const status = data.plan?.status;
+  if (status === 'closed') {
+    return <p className="card empty">{CURRENT_YEAR} está cerrado. Puedes consultarlo en el mandala.</p>;
+  }
+  if (status !== 'active') return <GuideInvite data={data} />;
+
+  const habits = activeActions(data).filter((a) => a.kind === 'habit');
+
+  return (
+    <>
+      <h2 className="group">Tus hábitos</h2>
+      {habits.length === 0 ? (
+        <p className="card empty">Todavía no tienes hábitos. Puedes añadirlos desde el mandala.</p>
+      ) : (
+        <ul className="rows list-card">
+          {habits.map((habit) => {
+            const { current } = frequencyState(data.schedules, habit.id, today);
+            return (
+              <li key={habit.id}>
+                <Seal icon={iconName(habit.icon)} stamped={false} />
+                <span className="what">
+                  <span className="name">{habit.title}</span>
+                  {current && <small>{frequencyWords(current.frequency)}</small>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="note">Marcar tus hábitos llega en la próxima actualización.</p>
+    </>
   );
 }

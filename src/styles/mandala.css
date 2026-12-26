@@ -1,0 +1,292 @@
+/* The mandala: 3 x 3 blocks of 3 x 3 squares. Text never stretches a square. */
+
+.screen > .mandala {
+  max-width: 1240px;
+}
+
+/* The header spans the same width as the whole mandala. */
+@media (min-width: 900px) {
+  .screen:has(> .mandala > .mandala-wide) > .header {
+    max-width: 1218px;
+  }
+}
+
+.mandala > .invite,
+.mandala > .note,
+.mandala > .link,
+.zoomed {
+  max-width: 560px;
+}
+
+.mandala > .invite {
+  margin-top: 18px;
+}
+
+.goal-line {
+  display: -webkit-box;
+  margin-top: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.block,
+.whole {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 1;
+}
+
+.tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--paper);
+  text-align: center;
+}
+
+.tile.area {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.tile.goal {
+  background: var(--seal);
+  color: var(--sheet);
+}
+
+.tile.empty {
+  background: var(--empty);
+  color: var(--muted);
+  font-size: 1.25rem;
+}
+
+button.tile[aria-pressed='true'] {
+  outline: 3px solid var(--seal);
+  outline-offset: -3px;
+}
+
+button.tile.goal[aria-pressed='true'] {
+  outline-color: var(--ink);
+}
+
+button.tile:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -3px;
+}
+
+button.tile.area:focus-visible {
+  outline-color: var(--seal);
+}
+
+.ink {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  background: var(--wash);
+}
+
+.piece {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+.piece > svg {
+  flex: none;
+  font-size: 1.5rem;
+}
+
+.label {
+  display: -webkit-box;
+  width: 100%;
+  overflow: hidden;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.piece .mark {
+  width: 32px;
+  height: 32px;
+}
+
+.piece .seal,
+.piece .slot {
+  font-size: 18px;
+}
+
+/* Phone overview */
+
+.whole.mini {
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.block-link {
+  display: block;
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--sheet);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.mini .block {
+  gap: 2px;
+}
+
+.mini .tile {
+  padding: 0;
+  border-radius: 6px;
+}
+
+.mini .tile.area,
+.mini .tile.goal {
+  color: var(--sheet);
+}
+
+.mini .tile.empty {
+  font-size: 0.875rem;
+}
+
+.mini .piece > svg {
+  font-size: min(1.25rem, 5vw);
+}
+
+.mini .piece .mark {
+  width: 88%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.mini .piece .seal {
+  font-size: min(0.875rem, 3.6vw);
+}
+
+/* Zoomed block */
+
+.zoomed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.zoomed > .link {
+  justify-self: start;
+}
+
+.zoomed .block {
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-hero);
+  background: var(--sheet);
+}
+
+.zoomed .tile {
+  border-radius: 16px;
+  font-size: min(0.8125rem, 3.4vw);
+  font-weight: 500;
+}
+
+.zoomed .tile.empty {
+  font-size: 1.5rem;
+}
+
+/* Wide screens: the 81 squares, with the detail beside them when there is room */
+
+.mandala-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.mandala-wide .whole {
+  width: 100%;
+  max-width: 900px;
+  gap: 9px;
+  container-type: inline-size;
+}
+
+.mandala-wide .block {
+  gap: 3px;
+  padding: 5px;
+  border-radius: 18px;
+  background: var(--sheet);
+}
+
+.mandala-wide .tile {
+  border-radius: 9px;
+  font-size: clamp(0.6875rem, 1.6cqi, 0.8125rem);
+}
+
+.mandala-wide .tile.empty {
+  font-size: 1.125rem;
+}
+
+.mandala-wide .piece {
+  gap: 2px;
+}
+
+.mandala-wide .piece > svg {
+  font-size: clamp(0.875rem, 2.4cqi, 1.375rem);
+}
+
+.mandala-wide .piece .mark {
+  width: 26px;
+  height: 26px;
+}
+
+.mandala-wide .piece .seal {
+  font-size: 15px;
+}
+
+.mandala-wide .label {
+  -webkit-line-clamp: 2;
+}
+
+.mandala-wide aside {
+  max-width: 560px;
+}
+
+/* With very large text the names no longer fit: icons only, and the detail has the words. */
+@container (max-width: 34rem) {
+  .mandala-wide .label {
+    display: none;
+  }
+}
+
+@media (min-width: 1150px) {
+  .mandala-wide {
+    grid-template-columns: minmax(0, 900px) minmax(240px, 300px);
+    align-items: start;
+  }
+
+  .mandala-wide aside {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+}

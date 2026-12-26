@@ -29,7 +29,9 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -449,6 +451,13 @@ h1:focus-visible {
 
 .header h1 {
   min-width: 0;
+}
+
+/* On narrow phones the title and the year links share one line. */
+@media (max-width: 400px) {
+  .header h1 {
+    font-size: min(1.75rem, 13vw);
+  }
 }
 
 .actions {

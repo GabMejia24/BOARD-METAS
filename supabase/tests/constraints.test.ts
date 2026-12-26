@@ -152,7 +152,7 @@ describe('years do not mix', () => {
 
 describe('mandala squares', () => {
   it('a square holds one active action; archiving it frees the square', async () => {
-    await violates(ACTION, action({ position: 1 }), 'actions_active_square', '23505');
+    await violates(ACTION, action({ position: 1 }), 'actions_active_square', '23P01');
     const { db, data } = context();
     await db.query('update public.actions set archived_at = now() where id = $1', [data.y2027.habit]);
     await db.query(ACTION, action({ position: 1 }));
@@ -247,8 +247,8 @@ describe('other limits', () => {
 
 describe('time zone', () => {
   it.each(['Bogus/Zone', 'UTC+4', ''])('rejects "%s" on insert and on change', async (zone) => {
-    const { db, data } = context();
-    await fails(db, a, 'insert into public.year_plans (year, timezone) values (2030, $1)', [zone], 'P0001', 'invalid_timezone');
+    const { data } = context();
+    await violates('insert into public.year_plans (user_id, year, timezone) values ($1, 2030, $2)', [USER_A, zone], 'invalid_timezone', 'P0001');
     await violates('update public.year_plans set timezone = $1 where id = $2', [zone, data.y2027.plan], 'invalid_timezone', 'P0001');
   });
 
@@ -268,7 +268,7 @@ describe('dates are finite', () => {
         where table_schema = 'public' and (data_type = 'date' or data_type like 'timestamp%')
         order by 1, 2`,
     );
-    expect(columns.length).toBeGreaterThanOrEqual(14);
+    expect(columns.length).toBeGreaterThanOrEqual(17);
     // Leave only the finiteness checks, so no other rule can reject the value first.
     const { rows: others } = await db.query<{ t: string; n: string }>(
       `select conrelid::regclass::text as t, conname as n from pg_constraint
@@ -323,9 +323,9 @@ describe('dates belong to the plan year', () => {
   const insertAction = (kind: 'habit' | 'objective', startsOn: string, due: string | null) => {
     const { plan, area } = context().data.y2027;
     return [
-      `insert into public.actions (plan_id, area_id, position, kind, title, icon, starts_on, due_on, size)
-       values ($1, $2, 6, $3, 'X', 'x', $4, $5, $6)`,
-      [plan, area, kind, startsOn, due, due && 'small'],
+      `insert into public.actions (user_id, plan_id, area_id, position, kind, title, icon, starts_on, due_on, size)
+       values ($7, $1, $2, 6, $3, 'X', 'x', $4, $5, $6)`,
+      [plan, area, kind, startsOn, due, due && 'small', USER_A],
     ] as const;
   };
 
@@ -336,7 +336,7 @@ describe('dates belong to the plan year', () => {
     ['objective', '2027-06-30', '2027-06-30'],
   ] as const)('accepts a %s starting %s', async (kind, startsOn, due) => {
     const [sql, params] = insertAction(kind, startsOn, due);
-    await run(context().db, a, sql, [...params]);
+    await run(context().db, 'superuser', sql, [...params]);
   });
 
   it.each([
@@ -346,13 +346,13 @@ describe('dates belong to the plan year', () => {
     ['objective', '2027-07-01', '2027-06-30', 'due_on_before_starts_on'],
   ] as const)('rejects a %s starting %s', async (kind, startsOn, due, error) => {
     const [sql, params] = insertAction(kind, startsOn, due);
-    await fails(context().db, a, sql, [...params], 'P0001', error);
+    await fails(context().db, 'superuser', sql, [...params], 'P0001', error);
   });
 
   it('cannot move a due date before the start', async () => {
     const { db } = context();
     const [sql, params] = insertAction('objective', '2027-03-01', '2027-06-30');
-    await run(db, a, sql, [...params]);
+    await run(db, 'superuser', sql, [...params]);
     await fails(
       db,
       a,
