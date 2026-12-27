@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { leaveSheet } from '@/ui/motion';
 
 type Props = { title: string; onClose: () => void; children: ReactNode };
 
@@ -7,10 +8,12 @@ export function Sheet({ title, onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
 
+  useLayoutEffect(() => leaveSheet(ref.current!), []);
+
   useEffect(() => {
     const dialog = ref.current!;
     if (!dialog.open) dialog.showModal();
-    dialog.querySelector<HTMLElement>('h2')?.focus();
+    dialog.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   }, []);
 
   return (

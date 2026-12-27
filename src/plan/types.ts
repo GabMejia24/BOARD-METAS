@@ -55,6 +55,56 @@ export type PlanData = {
   schedules: Schedule[];
   steps: Step[];
   rewards: Reward[];
-  /** Actions that have marks, so they cannot be deleted. */
-  loggedActionIds: string[];
+  /** What the server calculates about the plan; null without one. The app never computes it. */
+  progress: Progress | null;
 };
+
+/** One of the dates that can be marked, for one habit. */
+export type DayState = {
+  date: string;
+  available: boolean;
+  due: boolean;
+  marked: boolean;
+  week: { done: number; expected: number; daysLeft: number };
+};
+
+export type Streak = { count: number; unit: 'days' | 'weeks' };
+
+export type MonthState = 'lit' | 'open' | 'none';
+
+export type Pause = { startsOn: string; endsOn: string };
+
+export type HabitProgress = {
+  actionId: string;
+  hasHistory: boolean;
+  days: DayState[];
+  streak: Streak;
+  doneToDate: number;
+  expectedToDate: number;
+  progress: number;
+  sealed: boolean;
+  months: MonthState[];
+  pause: Pause | null;
+};
+
+export type ObjectiveProgress = { actionId: string; hasHistory: boolean; progress: number; points: number | null };
+
+export type AreaProgress = { areaId: string; progress: number | null; complete: boolean };
+
+export type Progress = {
+  today: string;
+  /** Dates that can be marked today, newest first. */
+  openDates: string[];
+  points: { balance: number; earned: number; spent: number };
+  habits: HabitProgress[];
+  objectives: ObjectiveProgress[];
+  areas: AreaProgress[];
+  center: number | null;
+};
+
+export type PointsItem =
+  | { kind: 'habit'; actionId: string; title: string; icon: string; marks: number; points: number; bonus: number }
+  | { kind: 'objective'; actionId: string; title: string; icon: string; points: number; date: string }
+  | { kind: 'redemption'; title: string; points: number; date: string };
+
+export type PointsWeek = { weekStart: string; total: number; items: PointsItem[] };

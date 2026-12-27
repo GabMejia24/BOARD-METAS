@@ -5,6 +5,9 @@ import { AreaSheet, RemoveAreaSheet, RestoreAreaSheet } from '@/plan/sheets/Area
 import { EditActionSheet } from '@/plan/sheets/EditActionSheet';
 import { GoalSheet } from '@/plan/sheets/GoalSheet';
 import { NewActionSheet } from '@/plan/sheets/NewActionSheet';
+import { CompleteSheet } from '@/plan/sheets/CompleteSheet';
+import { PauseSheet } from '@/plan/sheets/PauseSheet';
+import { PointsSheet } from '@/plan/sheets/PointsSheet';
 import { RewardSheet } from '@/plan/sheets/RewardSheet';
 import type { Action, PlanData } from '@/plan/types';
 import type { SheetRequest, useSheet } from '@/plan/useSheet';
@@ -21,8 +24,8 @@ type Props = { data: PlanData } & ReturnType<typeof useSheet>;
 
 export function SheetHost({ data, sheet, show, close }: Props) {
   if (!sheet) return null;
-  // Nothing of a closed year is edited; only the vision, and the archive can be read.
-  if (data.plan?.status === 'closed' && sheet.type !== 'goal' && sheet.type !== 'archived') return null;
+  // Nothing of a closed year is edited; only the vision, and the archive and points can be read.
+  if (data.plan?.status === 'closed' && !['goal', 'archived', 'points'].includes(sheet.type)) return null;
   return <Content key={JSON.stringify(sheet)} data={data} sheet={sheet} show={show} close={close} />;
 }
 
@@ -73,5 +76,11 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
       return <RestoreAreaSheet data={data} areaId={sheet.areaId} onClose={close} />;
     case 'reward':
       return <RewardSheet data={data} onClose={close} />;
+    case 'points':
+      return <PointsSheet data={data} onClose={close} />;
+    case 'complete':
+      return forAction(sheet.actionId, (action) => <CompleteSheet data={data} action={action} onClose={close} />);
+    case 'pause':
+      return forAction(sheet.actionId, (action) => <PauseSheet data={data} action={action} onClose={close} />);
   }
 }

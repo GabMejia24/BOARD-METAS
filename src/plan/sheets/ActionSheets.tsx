@@ -20,7 +20,8 @@ import { Sheet } from '@/ui/Sheet';
 type Props = { data: PlanData; action: Action; onClose: () => void };
 
 export function FrequencySheet({ data, action, onClose }: Props) {
-  const today = useToday(data.plan?.timezone ?? deviceTimeZone());
+  const deviceDay = useToday(data.plan?.timezone ?? deviceTimeZone());
+  const today = data.progress?.today ?? deviceDay;
   const { current, pending } = frequencyState(data.schedules, action.id, today);
   const [value, setValue] = useState<Frequency>(
     () => (pending ?? current)?.frequency ?? { mode: 'times', times: 3 },

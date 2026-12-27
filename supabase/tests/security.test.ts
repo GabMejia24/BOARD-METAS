@@ -33,18 +33,26 @@ const DELETABLE = ['objective_steps'];
 const CALLABLE = [
   'activate_year',
   'archive_action',
+  'complete_objective',
   'create_habit',
   'create_objective',
   'delete_unused_action',
   'frequency_change_date',
+  'mark_habit',
   'move_action',
   'move_area',
+  'pause_habit',
+  'plan_progress',
+  'points_history',
   'remove_area',
+  'reopen_objective',
   'reorder_steps',
   'restore_action',
   'restore_area',
+  'resume_habit',
   'set_habit_frequency',
   'start_plan',
+  'unmark_habit',
 ];
 
 const PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
@@ -85,6 +93,7 @@ describe('every public table', () => {
       'habit_logs',
       'habit_pauses',
       'habit_schedules',
+      'habit_seals',
       'objective_steps',
       'processed_ops',
       'redemptions',
@@ -300,6 +309,7 @@ describe('writes a signed-in user can make', () => {
     ['update public.redemptions set cost = 1', 'redemptions'],
     ['insert into public.habit_schedules default values', 'habit_schedules'],
     ['insert into public.habit_pauses default values', 'habit_pauses'],
+    ['insert into public.habit_seals default values', 'habit_seals'],
     ['insert into public.processed_ops default values', 'processed_ops'],
     ['truncate public.areas', 'areas'],
   ])('cannot %s', async (sql, table) => {

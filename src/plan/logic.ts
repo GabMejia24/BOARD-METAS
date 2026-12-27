@@ -1,5 +1,5 @@
-import { daysBetween, formatDay, formatWeekday } from '@/plan/dates';
-import type { Action, Area, Frequency, ObjectiveSize, PlanData, Schedule, Step } from '@/plan/types';
+import { addDays, daysBetween, formatDay, formatWeekday } from '@/plan/dates';
+import type { Action, Area, Frequency, ObjectiveSize, PlanData, Schedule, Step, Streak } from '@/plan/types';
 
 /** The 3 x 3 grid read left to right, top to bottom: areas and actions go round the centre. */
 export const GRID = [1, 2, 3, 8, 0, 4, 7, 6, 5] as const;
@@ -61,13 +61,43 @@ export const term = (action: Action) =>
 export const stepsOf = (steps: Step[], actionId: string) =>
   steps.filter((s) => s.actionId === actionId).sort((a, b) => a.position - b.position);
 
-/** How much of the square is inked: only objectives have progress so far. */
-export function inkLevel(action: Action, steps: Step[]) {
-  if (action.kind !== 'objective') return 0;
-  if (action.completedOn) return 1;
-  const own = stepsOf(steps, action.id);
-  // A full square means completed, and ticking the last step does not complete it.
-  return own.length ? Math.min(0.9, own.filter((s) => s.done).length / own.length) : 0;
+/** Shown before confirming; the server is who awards them. */
+export const OBJECTIVE_POINTS: Record<ObjectiveSize, number> = { small: 50, medium: 150, large: 400 };
+
+const numberFormat = new Intl.NumberFormat('es', { useGrouping: 'always' });
+export const formatNumber = (value: number) => numberFormat.format(value);
+
+/** Only a full ratio reads as 100 %. */
+export const percent = (ratio: number) => `${ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : Math.round(ratio * 100)} %`;
+
+/** The length of a bar: visibly short of full until the ratio is. */
+export const barRatio = (ratio: number) => (ratio < 1 ? Math.min(0.95, ratio) : 1);
+
+/** The first day a pause could start: today, or tomorrow once today is marked. */
+export function firstPauseDay(data: PlanData, actionId: string) {
+  const today = data.progress!.today;
+  const marked = habitProgress(data, actionId)?.days.some((day) => day.date === today && day.marked) ?? false;
+  const first = marked ? addDays(today, 1) : today;
+  const startsOn = data.plan!.startsOn ?? `${today.slice(0, 4)}-01-01`;
+  return { day: first > startsOn ? first : startsOn, afterMark: marked };
+}
+
+export const streakWords = ({ count, unit }: Streak) =>
+  unit === 'days' ? plural(count, 'día seguido', 'días seguidos') : plural(count, 'semana seguida', 'semanas seguidas');
+
+export const habitProgress = (data: PlanData, actionId: string) =>
+  data.progress?.habits.find((h) => h.actionId === actionId);
+export const objectiveProgress = (data: PlanData, actionId: string) =>
+  data.progress?.objectives.find((o) => o.actionId === actionId);
+
+/** How much of the square is inked, and whether it shows the seal. */
+export function inkLevel(data: PlanData, action: Action) {
+  if (action.kind === 'habit') {
+    const habit = habitProgress(data, action.id);
+    return { level: habit?.progress ?? 0, sealed: habit?.sealed ?? false };
+  }
+  const sealed = action.completedOn !== null;
+  return { level: sealed ? 1 : (objectiveProgress(data, action.id)?.progress ?? 0), sealed };
 }
 
 /** The actions that come back when an archived area is recovered. */
@@ -87,7 +117,7 @@ export const freeAreaPositions = (data: PlanData) => SQUARES.filter((s) => !area
 
 export const hasHistory = (data: PlanData, action: Action) =>
   action.completedOn !== null ||
-  data.loggedActionIds.includes(action.id) ||
+  (habitProgress(data, action.id) ?? objectiveProgress(data, action.id))?.hasHistory === true ||
   data.steps.some((s) => s.actionId === action.id && s.done);
 
 export const GUIDE_STEPS = ['Visión', 'Meta central', 'Áreas', 'Acciones', 'Premio', 'Activar'];

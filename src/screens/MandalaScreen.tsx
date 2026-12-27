@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { APP_NAME, CURRENT_YEAR } from '@/lib/edition';
 import { Detail } from '@/plan/Detail';
@@ -30,6 +30,12 @@ const blockName = (data: PlanData, block: number) => {
   return area ? `Ampliar ${area.name}` : 'Ampliar un lugar libre';
 };
 
+/** Where a block sits in the grid of nine, as the point the zoom grows from. */
+function zoomOrigin(block: number) {
+  const index = (GRID as readonly number[]).indexOf(block);
+  return { '--origin': `${(index % 3) * 50}% ${Math.floor(index / 3) * 50}%` } as CSSProperties;
+}
+
 const defaultSelection = (block: number): Selection =>
   block === 0 ? { type: 'goal' } : { type: 'area', position: block };
 
@@ -39,10 +45,17 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
   const navigate = useNavigate();
   const location = useLocation();
   // The selection belongs to the block it was made in.
-  const [picked, setPicked] = useState<{ block: number | null; selection: Selection } | null>(null);
+  // Another screen can ask to open on one action.
+  const [picked, setPicked] = useState<{ block: number | null; selection: Selection } | null>(() => {
+    const id = (location.state as { select?: string } | null)?.select;
+    return id ? { block, selection: { type: 'action', id } } : null;
+  });
   const selection = picked?.block === block ? picked.selection : defaultSelection(block ?? 0);
   const select = (next: Selection) => setPicked({ block, selection: next });
   const aside = useRef<HTMLElement>(null);
+  // The block just left, so the whole mandala shrinks back from it.
+  const [seen, setSeen] = useState<{ block: number | null; left: number | null }>({ block, left: null });
+  if (seen.block !== block) setSeen({ block, left: seen.block });
 
   useEffect(() => {
     // Between 900 and 1150 px the detail sits under the mandala, out of sight.
@@ -97,7 +110,10 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
       ) : block === null ? (
         <>
           <p className="goal-line">{data.plan.centralGoal}</p>
-          <div className="whole mini">
+          <div
+            className={seen.left === null ? 'whole mini' : 'whole mini zoom-out'}
+            style={seen.left === null ? undefined : zoomOrigin(seen.left)}
+          >
             {GRID.map((b) => (
               <Link
                 key={b}
@@ -118,7 +134,9 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
           <button className="link" type="button" onClick={back}>
             Volver al mandala
           </button>
-          <MandalaBlock data={data} block={block} selected={selection} handlers={handlers} />
+          <div key={block} className="zoom-in" style={zoomOrigin(block)}>
+            <MandalaBlock data={data} block={block} selected={selection} handlers={handlers} />
+          </div>
           <Detail data={data} selection={selection} show={sheets.show} />
         </div>
       )}

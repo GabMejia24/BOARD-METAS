@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { DataClient } from '@/plan/api';
+import { addDays, isoWeekday, mondayOf, todayIn } from '@/plan/dates';
 
 /**
  * In-memory stand-in for the database: the queries the app uses and a simplified
@@ -25,7 +26,15 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
   const failures: { verb: Verb; target: string; reply: Reply; times: number }[] = [];
   const held: (() => void)[] = [];
   let holding: string | null = null;
-  const settings = { today: '2026-12-26', nextMonday: '2027-01-04' as string | null };
+  const settings = {
+    today: '2026-12-26',
+    nextMonday: '2027-01-04' as string | null,
+    spent: 0,
+    history: [] as Row[],
+    /** Changes what plan_progress answers, for what the fake does not work out. */
+    adjust: null as ((progress: FakeProgress) => void) | null,
+  };
+  const pauses = new Map<string, { starts_on: string; ends_on: string }>();
   let moments = 0;
   const moment = () => `2026-12-26T12:00:${String(++moments).padStart(2, '0')}Z`;
 
@@ -178,7 +187,138 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     effective_from: from,
   });
 
+  const now = (plan: Row) => todayIn((plan.timezone as string | null) ?? 'UTC');
+  const planOf = (actionId: unknown) => find('year_plans', find('actions', actionId).plan_id);
+  const isMarked = (actionId: unknown, date: unknown) =>
+    tables.habit_logs.some((l) => l.action_id === actionId && l.day === date);
+
+  function progress(planId: unknown): FakeProgress {
+    const plan = find('year_plans', planId);
+    const today = now(plan);
+    const first = (plan.starts_on as string | null) ?? `${plan.year}-01-01`;
+    const openDates =
+      plan.status === 'active' && today >= first
+        ? [today, addDays(today, -1)].filter((d) => d >= first && d <= `${plan.year}-12-31`)
+        : [];
+    const own = tables.actions.filter((a) => a.plan_id === plan.id);
+    const logsOf = (id: unknown) => tables.habit_logs.filter((l) => l.action_id === id);
+
+    const habits = own
+      .filter((a) => a.kind === 'habit')
+      .map((action) => {
+        const pause = pauses.get(action.id as string) ?? null;
+        const schedules = tables.habit_schedules
+          .filter((s) => s.action_id === action.id)
+          .sort((a, b) => String(a.effective_from).localeCompare(String(b.effective_from)));
+        const scheduleFor = (date: string) =>
+          schedules.filter((s) => String(s.effective_from) <= addDays(mondayOf(date), 6)).at(-1) ?? schedules[0];
+        const days = openDates.map((date) => {
+          const schedule = scheduleFor(date);
+          const weekdays = (schedule?.weekdays as number[] | null) ?? [];
+          const byDays = schedule?.mode === 'days';
+          const expected = byDays ? weekdays.length : Number(schedule?.times ?? 0);
+          const monday = mondayOf(date);
+          const inWeek = logsOf(action.id).filter((l) => String(l.day) >= monday && String(l.day) <= addDays(monday, 6));
+          const available = !pause || date < pause.starts_on || date > pause.ends_on;
+          return {
+            date,
+            available,
+            due: byDays && available && weekdays.includes(isoWeekday(date)),
+            marked: isMarked(action.id, date),
+            week: {
+              done: Math.min(inWeek.length, expected),
+              expected,
+              days_left: 8 - isoWeekday(date) - (isMarked(action.id, date) ? 1 : 0),
+            },
+          };
+        });
+        const marks = logsOf(action.id).length;
+        return {
+          action_id: action.id as string,
+          archived: action.archived_at != null,
+          has_history: marks > 0,
+          days,
+          streak: {
+            count: 0,
+            unit: (scheduleFor(today)?.mode === 'times' ? 'weeks' : 'days') as 'days' | 'weeks',
+          },
+          done_to_date: marks,
+          expected_to_date: marks,
+          progress: 0,
+          sealed: false,
+          months: Array.from({ length: 12 }, () => 'open' as 'lit' | 'open' | 'none'),
+          pause: pause && pause.ends_on >= today ? pause : null,
+        };
+      });
+
+    const objectives = own
+      .filter((a) => a.kind === 'objective')
+      .map((action) => {
+        const steps = tables.objective_steps.filter((s) => s.action_id === action.id);
+        const done = steps.filter((s) => s.done).length;
+        return {
+          action_id: action.id as string,
+          archived: action.archived_at != null,
+          has_history: action.completed_on != null || done > 0,
+          progress: action.completed_on ? 1 : steps.length ? Math.min(0.95, done / steps.length) : 0,
+          points: action.completed_on ? Number(action.points_awarded ?? 0) : null,
+        };
+      });
+
+    const earned = 10 * tables.habit_logs.length + objectives.reduce((sum, o) => sum + (o.points ?? 0), 0);
+    const areas = tables.areas
+      .filter((a) => a.plan_id === plan.id && !a.archived_at)
+      .map((a) => ({
+        area_id: a.id as string,
+        progress: own.some((x) => x.area_id === a.id && !x.archived_at) ? 0 : null,
+        complete: false,
+      }));
+    const result: FakeProgress = {
+      today,
+      open_dates: openDates,
+      points: { balance: earned - settings.spent, earned, spent: settings.spent },
+      habits,
+      objectives,
+      areas,
+      center: areas.length ? 0 : null,
+    };
+    settings.adjust?.(result);
+    return result;
+  }
+
   const functions: Record<string, (args: Row) => unknown> = {
+    plan_progress: (args) => progress(args.p_plan),
+    points_history: () => settings.history,
+    mark_habit(args) {
+      const plan = planOf(args.p_action);
+      if (!isMarked(args.p_action, args.p_date)) {
+        tables.habit_logs.push({ plan_id: plan.id, action_id: args.p_action, day: args.p_date });
+      }
+    },
+    unmark_habit(args) {
+      tables.habit_logs = tables.habit_logs.filter((l) => l.action_id !== args.p_action || l.day !== args.p_date);
+    },
+    complete_objective(args) {
+      const action = find('actions', args.p_action);
+      const points = { small: 50, medium: 150, large: 400 }[action.size as 'small' | 'medium' | 'large'];
+      if (args.p_expected !== points) raise('points_changed');
+      Object.assign(action, { completed_on: now(planOf(action.id)), points_awarded: points });
+      return points;
+    },
+    reopen_objective(args) {
+      Object.assign(find('actions', args.p_action), { completed_on: null, points_awarded: null });
+    },
+    pause_habit(args) {
+      const plan = planOf(args.p_action);
+      const today = now(plan);
+      const starts = isMarked(args.p_action, today) ? addDays(today, 1) : today;
+      const ends = (args.p_ends_on as string | null) ?? `${plan.year}-12-31`;
+      pauses.set(args.p_action as string, { starts_on: starts, ends_on: ends });
+      return starts;
+    },
+    resume_habit(args) {
+      if (!pauses.delete(args.p_action as string)) raise('not_paused');
+    },
     start_plan(args) {
       const existing = tables.year_plans.find((p) => p.year === args.p_year);
       if (existing) return existing.id;
@@ -285,9 +425,10 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     },
   };
 
+  const READS = ['plan_progress', 'points_history'];
   const rpc = vi.fn((name: string, args: Row) =>
     answer('rpc', name, () => {
-      writes.push({ verb: 'rpc', target: name, payload: args });
+      if (!READS.includes(name)) writes.push({ verb: 'rpc', target: name, payload: args });
       return functions[name]!(args);
     }),
   );
@@ -295,6 +436,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
   return {
     client: { from: vi.fn(from), rpc } as unknown as DataClient,
     rows: (table: Table) => tables[table],
+    pauses,
     writes,
     settings,
     /** Makes the next calls fail. The default is what the client returns without a connection. */
@@ -322,6 +464,34 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
 }
 
 export type FakeDb = ReturnType<typeof createFakeDb>;
+
+export type FakeProgress = {
+  today: string;
+  open_dates: string[];
+  points: { balance: number; earned: number; spent: number };
+  habits: {
+    action_id: string;
+    archived: boolean;
+    has_history: boolean;
+    days: {
+      date: string;
+      available: boolean;
+      due: boolean;
+      marked: boolean;
+      week: { done: number; expected: number; days_left: number };
+    }[];
+    streak: { count: number; unit: 'days' | 'weeks' };
+    done_to_date: number;
+    expected_to_date: number;
+    progress: number;
+    sealed: boolean;
+    months: ('lit' | 'open' | 'none')[];
+    pause: { starts_on: string; ends_on: string } | null;
+  }[];
+  objectives: { action_id: string; archived: boolean; has_history: boolean; progress: number; points: number | null }[];
+  areas: { area_id: string; progress: number | null; complete: boolean }[];
+  center: number | null;
+};
 
 /** A plan with two areas, a daily habit and an objective with steps. */
 export function seedPlan(plan: Row = {}): Partial<Record<Table, Row[]>> {

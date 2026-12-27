@@ -198,7 +198,7 @@ h3 {
 
 /* Focused by the app when the sheet opens; it is not a control. */
 .sheet-head h2:focus-visible,
-.guide > h2:focus-visible {
+.guide-step > h2:focus-visible {
   outline: none;
 }
 
@@ -390,16 +390,28 @@ h3 {
 }
 
 .progress i {
+  position: relative;
   height: 6px;
+  overflow: hidden;
   border-radius: var(--radius-pill);
   background: var(--tile);
 }
 
-.progress i.done {
+.progress i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--motion-slow) var(--ease);
 }
 
-.guide > .group {
+.progress i.done::after {
+  transform: none;
+}
+
+.guide-step > .group {
   margin-top: 18px;
   padding: 0;
   font-size: 1.5rem;

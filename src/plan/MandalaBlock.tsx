@@ -1,5 +1,5 @@
 import { CURRENT_YEAR } from '@/lib/edition';
-import { actionAt, areaAt, GRID, inkLevel, SQUARE_NAMES } from '@/plan/logic';
+import { actionAt, areaAt, barRatio, GRID, inkLevel, percent, SQUARE_NAMES } from '@/plan/logic';
 import type { Action, PlanData } from '@/plan/types';
 import { Icon } from '@/ui/icons';
 import { iconName } from '@/ui/iconName';
@@ -25,6 +25,16 @@ type Props = {
   handlers?: TileHandlers;
 };
 
+/** A thin bar at the foot of a tile, clear of its text. */
+function Meter({ ratio }: { ratio: number | null | undefined }) {
+  // Always there, so it can grow from nothing; hidden while there is nothing to show.
+  return (
+    <span className={ratio ? 'meter' : 'meter none'} aria-hidden="true">
+      <span style={{ transform: `scaleX(${barRatio(ratio ?? 0)})` }} />
+    </span>
+  );
+}
+
 export function MandalaBlock({ data, block, mini = false, selected, handlers }: Props) {
   const editable = data.plan?.status !== 'closed';
 
@@ -40,17 +50,19 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
           </span>
         );
       }
+      const reached = data.progress?.center;
       return (
         <button
           className="tile goal"
           type="button"
-          aria-label={`Meta de ${CURRENT_YEAR}: ${data.plan?.centralGoal || 'sin escribir'}`}
+          aria-label={`Meta de ${CURRENT_YEAR}: ${data.plan?.centralGoal || 'sin escribir'}${reached ? `, avance ${percent(reached)}` : ''}`}
           aria-pressed={selected?.type === 'goal'}
           onClick={handlers?.onGoal}
         >
           <span className="piece">
             <span className="label">{data.plan?.centralGoal || 'Tu meta'}</span>
           </span>
+          <Meter ratio={reached} />
         </button>
       );
     }
@@ -72,18 +84,24 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
           </button>
         );
       }
+      const reached = data.progress?.areas.find((a) => a.areaId === area.id);
+      const tile = reached?.complete ? 'tile area complete' : 'tile area';
       const content = (
-        <span className="piece">
-          <Icon name={iconName(area.icon)} />
-          {!mini && <span className="label">{area.name}</span>}
-        </span>
+        <>
+          <span className="piece">
+            <Icon name={iconName(area.icon)} />
+            {!mini && <span className="label">{area.name}</span>}
+          </span>
+          <Meter ratio={reached?.progress} />
+        </>
       );
-      if (mini) return <span className="tile area">{content}</span>;
+      if (mini) return <span className={tile}>{content}</span>;
+      const words = reached?.complete ? ', completa' : reached?.progress ? `, avance ${percent(reached.progress)}` : '';
       return (
         <button
-          className="tile area"
+          className={tile}
           type="button"
-          aria-label={`Área ${area.name}`}
+          aria-label={`Área ${area.name}${words}`}
           aria-pressed={selected?.type === 'area' && selected.position === position}
           onClick={() => handlers?.onArea(position)}
         >
@@ -110,14 +128,13 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
       );
     }
 
-    const level = inkLevel(action, data.steps);
+    const { level, sealed } = inkLevel(data, action);
+    const won = sealed ? (action.kind === 'habit' ? 'sello ganado' : 'cumplido') : '';
     const content = (
       <>
-        {level > 0 && !action.completedOn && (
-          <span className="ink" style={{ height: `${Math.round(level * 100)}%` }} />
-        )}
+        {!sealed && <span className="ink" style={{ transform: `scaleY(${barRatio(level)})` }} />}
         <span className="piece">
-          {action.completedOn ? <Seal icon={iconName(action.icon)} stamped /> : <Icon name={iconName(action.icon)} />}
+          {sealed ? <Seal icon={iconName(action.icon)} stamped /> : <Icon name={iconName(action.icon)} />}
           {!mini && <span className="label">{action.title}</span>}
         </span>
       </>
@@ -127,7 +144,7 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
       <button
         className="tile"
         type="button"
-        aria-label={action.completedOn ? `${action.title}, cumplido` : action.title}
+        aria-label={[action.title, won || (level > 0 && percent(level))].filter(Boolean).join(', ')}
         aria-pressed={selected?.type === 'action' && selected.id === action.id}
         onClick={() => handlers?.onAction(action)}
       >

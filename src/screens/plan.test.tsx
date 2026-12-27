@@ -133,7 +133,7 @@ describe('Hoy', () => {
     open('/', createFakeDb(seedPlan({ status: 'active' })));
     expect(await screen.findByText('Correr')).toBeInTheDocument();
     expect(screen.getByText('Lunes, miércoles y viernes')).toBeInTheDocument();
-    expect(screen.getByText(/llega en la próxima actualización/)).toBeInTheDocument();
+    expect(screen.getByText('Tu año empieza el viernes 1 de enero.')).toBeInTheDocument();
     expect(screen.queryByText('Pintar la sala')).not.toBeInTheDocument();
   });
 
@@ -584,7 +584,7 @@ describe('mandala on a phone', () => {
     const db = createFakeDb(seedPlan({ status: 'active' }));
     for (const step of db.rows('objective_steps')) step.done = true;
     open('/mandala/2', db);
-    expect((await findButton('Pintar la sala')).querySelector('.ink')).toHaveStyle({ height: '90%' });
+    expect((await findButton('Pintar la sala, 95 %')).querySelector('.ink')).toHaveStyle({ transform: 'scaleY(0.95)' });
   });
 
   it('shows from when a new frequency applies, and then the pending change', async () => {
@@ -660,7 +660,7 @@ describe('mandala on a phone', () => {
   });
 
   it('only archives an action with records', async () => {
-    const db = createFakeDb({ ...seedPlan(), habit_logs: [{ plan_id: 'plan', action_id: 'run' }] });
+    const db = createFakeDb({ ...seedPlan(), habit_logs: [{ plan_id: 'plan', action_id: 'run', day: '2027-01-01' }] });
     const { user } = open('/mandala/1', db);
     await user.click(await findButton('Correr'));
     await user.click(button('Quitar'));
@@ -705,7 +705,7 @@ describe('mandala on a phone', () => {
     await user.click(await findButton('Pintar la sala'));
     await user.click(screen.getByRole('checkbox', { name: 'Comprar pintura' }));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Comprar pintura' })).toBeChecked());
-    expect(button('Pintar la sala').querySelector('.ink')).toHaveStyle({ height: '50%' });
+    expect(button('Pintar la sala, 50 %').querySelector('.ink')).toHaveStyle({ transform: 'scaleY(0.5)' });
   });
 
   it('renames, moves and removes an area', async () => {

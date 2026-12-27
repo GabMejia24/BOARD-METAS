@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useDirection } from '@/ui/motion';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { CURRENT_YEAR, LAST_YEAR } from '@/lib/edition';
 import { deviceTimeZone, formatDay, useToday } from '@/plan/dates';
@@ -49,6 +50,7 @@ function Guide({ data }: { data: PlanData }) {
   const step = Number.isInteger(asked) && asked >= 1 && asked <= 6 ? asked : 0;
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef(step);
+  const direction = useDirection(step);
 
   useEffect(() => {
     if (shown.current !== 0 && step !== 0 && shown.current !== step) {
@@ -93,10 +95,14 @@ function Guide({ data }: { data: PlanData }) {
           ))}
         </span>
       </div>
-      <h2 ref={heading} tabIndex={-1} className="group">
-        {GUIDE_STEPS[step - 1]}
-      </h2>
-      <Step key={step} data={data} sheets={sheets} go={go} />
+      <div className="guide-slide">
+        <div key={step} className={`guide-step ${direction}`}>
+          <h2 ref={heading} tabIndex={-1} className="group">
+            {GUIDE_STEPS[step - 1]}
+          </h2>
+          <Step data={data} sheets={sheets} go={go} />
+        </div>
+      </div>
       <SheetHost data={data} {...sheets} />
     </div>
   );

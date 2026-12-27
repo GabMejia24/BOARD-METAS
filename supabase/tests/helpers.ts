@@ -155,6 +155,7 @@ export async function seedYear(db: PGlite, user: string, year: number): Promise<
     log_date: `${year}-01-02`,
     marked_at: `${year}-01-02T12:00:00Z`,
   });
+  await insert(db, 'habit_seals', { ...own, action_id: habit, period: 1, expected: 3 });
   await insert(db, 'objective_steps', { ...own, action_id: objective, position: 1, title: 'Pedir cita' });
   const reward = await insert(db, 'rewards', { ...own, name: 'Cine', icon: 'film', cost: 300 });
   await insert(db, 'redemptions', { ...own, reward_id: reward, reward_name: 'Cine', cost: 300 });

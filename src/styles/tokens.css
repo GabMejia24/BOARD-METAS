@@ -33,6 +33,12 @@
   --radius-bar: 30px;
   --radius-pill: 999px;
 
+  /* One easing everywhere, and three lengths. */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-press: 100ms;
+  --motion: 220ms;
+  --motion-slow: 320ms;
+
   --font-title: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', Inter, 'Segoe UI', sans-serif;
   --font-text: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', Inter, 'Segoe UI', sans-serif;
 }

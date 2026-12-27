@@ -1,11 +1,13 @@
 // Local stand-in for Supabase, to try the app without the real project:
 //   node supabase/tests/devServer.ts        (FAKE_NOW=2027-03-10T12:00:00-04:00 to move "today")
+// SEED=1 starts the test account with an active plan and weeks of marks.
 // PGlite with the real migrations, and only the routes the app uses. Every request runs
 // as anon or authenticated with its claims, so grants and RLS are the real ones.
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import { createDb } from './db.ts';
+import { SEED_NOW, seedDemo } from './seed.ts';
 
 export const DEV_PORT = 54329;
 export const DEV_KEY = 'sb_publishable_local_test';
@@ -370,7 +372,7 @@ function cors(request: IncomingMessage, response: ServerResponse): void {
   response.setHeader('Access-Control-Expose-Headers', 'Content-Range');
 }
 
-export async function startServer({ port = DEV_PORT, fakeNow = '' } = {}) {
+export async function startServer({ port = DEV_PORT, fakeNow = '', seed = false } = {}) {
   const db = await createDb();
   await db.query('insert into auth.users (id) values ($1)', [DEV_USER.id]);
   if (fakeNow) {
@@ -380,6 +382,7 @@ export async function startServer({ port = DEV_PORT, fakeNow = '' } = {}) {
     await db.exec(`create or replace function public.app_now() returns timestamptz
       language sql stable set search_path = '' as $$ select now() + make_interval(secs => ${offset}) $$`);
   }
+  if (seed) await seedDemo(db, DEV_USER.id);
   const schema = await readSchema(db);
   const auth = authRoutes(new Map());
 
@@ -452,10 +455,12 @@ export async function startServer({ port = DEV_PORT, fakeNow = '' } = {}) {
 }
 
 if (import.meta.main) {
-  const { url } = await startServer({ fakeNow: process.env.FAKE_NOW });
+  const seed = process.env.SEED === '1';
+  const fakeNow = process.env.FAKE_NOW || (seed ? SEED_NOW : '');
+  const { url } = await startServer({ fakeNow, seed });
   console.log(`Servidor de prueba en ${url}
   VITE_SUPABASE_URL=${url}
   VITE_SUPABASE_PUBLISHABLE_KEY=${DEV_KEY}
-Cuenta de prueba: ${DEV_USER.email} / ${DEV_USER.password}${process.env.FAKE_NOW ? `\nFecha simulada: ${process.env.FAKE_NOW}` : ''}
+Cuenta de prueba: ${DEV_USER.email} / ${DEV_USER.password}${fakeNow ? `\nFecha simulada: ${fakeNow}` : ''}
 Los datos se pierden al detenerlo (Ctrl+C).`);
 }

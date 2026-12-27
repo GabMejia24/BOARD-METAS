@@ -1,5 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Action, Area, Frequency, ObjectiveSize, Plan, PlanData, Reward, Schedule, Step } from '@/plan/types';
+import type {
+  Action,
+  Area,
+  Frequency,
+  ObjectiveSize,
+  Plan,
+  PlanData,
+  PointsItem,
+  PointsWeek,
+  Progress,
+  Reward,
+  Schedule,
+  Step,
+} from '@/plan/types';
 
 export type DataClient = Pick<SupabaseClient, 'from' | 'rpc'>;
 
@@ -38,6 +51,85 @@ type ScheduleRow = {
 };
 type StepRow = { id: string; action_id: string; position: number; title: string; done: boolean };
 
+type ProgressRow = {
+  today: string;
+  open_dates: string[];
+  points: Progress['points'];
+  habits: {
+    action_id: string;
+    archived: boolean;
+    has_history: boolean;
+    days: (Omit<Progress['habits'][number]['days'][number], 'week'> & {
+      week: { done: number; expected: number; days_left: number };
+    })[];
+    streak: Progress['habits'][number]['streak'];
+    done_to_date: number;
+    expected_to_date: number;
+    progress: number;
+    sealed: boolean;
+    months: Progress['habits'][number]['months'];
+    pause: { starts_on: string; ends_on: string } | null;
+  }[];
+  objectives: { action_id: string; archived: boolean; has_history: boolean; progress: number; points: number | null }[];
+  areas: { area_id: string; progress: number | null; complete: boolean }[];
+  center: number | null;
+};
+type PointsItemRow =
+  | { kind: 'habit'; action_id: string; title: string; icon: string; marks: number; points: number; bonus: number }
+  | { kind: 'objective'; action_id: string; title: string; icon: string; points: number; date: string }
+  | { kind: 'redemption'; title: string; points: number; date: string };
+type PointsWeekRow = { week_start: string; total: number; items: PointsItemRow[] };
+
+const toProgress = (row: ProgressRow): Progress => ({
+  today: row.today,
+  openDates: row.open_dates,
+  points: row.points,
+  habits: row.habits.map((h) => ({
+    actionId: h.action_id,
+    hasHistory: h.has_history,
+    days: h.days.map(({ week, ...day }) => ({
+      ...day,
+      week: { done: week.done, expected: week.expected, daysLeft: week.days_left },
+    })),
+    streak: h.streak,
+    doneToDate: h.done_to_date,
+    expectedToDate: h.expected_to_date,
+    progress: h.progress,
+    sealed: h.sealed,
+    months: h.months,
+    pause: h.pause && { startsOn: h.pause.starts_on, endsOn: h.pause.ends_on },
+  })),
+  objectives: row.objectives.map((o) => ({
+    actionId: o.action_id,
+    hasHistory: o.has_history,
+    progress: o.progress,
+    points: o.points,
+  })),
+  areas: row.areas.map((area) => ({ areaId: area.area_id, progress: area.progress, complete: area.complete })),
+  center: row.center,
+});
+
+/** Whether the tables and plan_progress, read apart, tell the same story. */
+function agree(actions: ActionRow[], progress: ProgressRow) {
+  const habits = new Map(progress.habits.map((h) => [h.action_id, h]));
+  const objectives = new Map(progress.objectives.map((o) => [o.action_id, o]));
+  return (
+    habits.size + objectives.size === actions.length &&
+    actions.every((action) => {
+      const archived = action.archived_at !== null;
+      if (action.kind === 'habit') return habits.get(action.id)?.archived === archived;
+      const objective = objectives.get(action.id);
+      return objective?.archived === archived && (objective.points === null) === (action.completed_on === null);
+    })
+  );
+}
+
+const toPointsItem = (item: PointsItemRow): PointsItem => {
+  if (item.kind === 'redemption') return item;
+  const { action_id, ...rest } = item;
+  return { ...rest, actionId: action_id };
+};
+
 const frequencyArgs = (frequency: Frequency) =>
   frequency.mode === 'days'
     ? { p_mode: 'days', p_weekdays: frequency.weekdays, p_times: null }
@@ -66,7 +158,16 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
 
   const rows = async <T>(request: PromiseLike<unknown>) => (await send(request)) as T[];
 
+  const loadProgress = async (planId: string) =>
+    (await send(db.rpc('plan_progress', { p_plan: planId }))) as ProgressRow;
+
+  /** A change made elsewhere between the reads shows as a contradiction: one more try, then what came. */
   async function load(year: number): Promise<PlanData> {
+    const first = await readPlan(year);
+    return (first.consistent ? first : await readPlan(year)).data;
+  }
+
+  async function readPlan(year: number): Promise<{ data: PlanData; consistent: boolean }> {
     const [visions, plans] = await Promise.all([
       rows<{ body: string }>(db.from('vision').select('body')),
       rows<PlanRow>(db.from('year_plans').select('id, year, status, central_goal, timezone, starts_on').eq('year', year)),
@@ -74,10 +175,11 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     const vision = visions[0]?.body ?? '';
     const row = plans[0];
     if (!row) {
-      return { vision, plan: null, areas: [], actions: [], schedules: [], steps: [], rewards: [], loggedActionIds: [] };
+      const data = { vision, plan: null, areas: [], actions: [], schedules: [], steps: [], rewards: [], progress: null };
+      return { data, consistent: true };
     }
 
-    const [areas, actions, schedules, steps, rewards, logs] = await Promise.all([
+    const [areas, actions, schedules, steps, rewards, progress] = await Promise.all([
       rows<AreaRow>(
         db.from('areas').select('id, position, name, icon, archived_at').eq('plan_id', row.id).order('position'),
       ),
@@ -101,10 +203,10 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       rows<Reward>(
         db.from('rewards').select('id, name, icon, cost').eq('plan_id', row.id).is('archived_at', null).order('cost'),
       ),
-      rows<{ action_id: string }>(db.from('habit_logs').select('action_id').eq('plan_id', row.id)),
+      loadProgress(row.id),
     ]);
 
-    return {
+    const data: PlanData = {
       vision,
       plan: {
         id: row.id,
@@ -141,12 +243,38 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       ),
       steps: steps.map((s): Step => ({ id: s.id, actionId: s.action_id, position: s.position, title: s.title, done: s.done })),
       rewards,
-      loggedActionIds: logs.map((log) => log.action_id),
+      progress: toProgress(progress),
     };
+    return { data, consistent: agree(actions, progress) };
   }
 
   return {
     load,
+    loadPointsHistory: async (planId: string): Promise<PointsWeek[]> =>
+      ((await send(db.rpc('points_history', { p_plan: planId }))) as PointsWeekRow[]).map((week) => ({
+        weekStart: week.week_start,
+        total: week.total,
+        items: week.items.map(toPointsItem),
+      })),
+
+    markHabit: async (actionId: string, date: string) => {
+      await send(db.rpc('mark_habit', { p_action: actionId, p_date: date }));
+    },
+    unmarkHabit: async (actionId: string, date: string) => {
+      await send(db.rpc('unmark_habit', { p_action: actionId, p_date: date }));
+    },
+    /** `expected` is what the person was told; the server refuses if it no longer holds. */
+    completeObjective: async (actionId: string, expected: number) =>
+      (await send(db.rpc('complete_objective', { p_action: actionId, p_expected: expected }))) as number,
+    reopenObjective: async (actionId: string) => {
+      await send(db.rpc('reopen_objective', { p_action: actionId }));
+    },
+    /** Without an end the pause lasts until December 31. Returns the day it starts. */
+    pauseHabit: async (actionId: string, endsOn: string | null) =>
+      (await send(db.rpc('pause_habit', { p_action: actionId, p_ends_on: endsOn }))) as string,
+    resumeHabit: async (actionId: string) => {
+      await send(db.rpc('resume_habit', { p_action: actionId }));
+    },
 
     saveVision: (body: string) => sendRows(db.from('vision').upsert({ body }).select('body')),
 

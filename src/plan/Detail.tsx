@@ -1,23 +1,32 @@
 import { CURRENT_YEAR, LAST_YEAR } from '@/lib/edition';
-import { deviceTimeZone, formatFull, useToday } from '@/plan/dates';
+import { formatDay, formatFull } from '@/plan/dates';
 import { ErrorText } from '@/plan/fields';
 import {
   actionsIn,
   areaAt,
+  firstPauseDay,
+  formatNumber,
   frequencyState,
   frequencyWords,
+  habitProgress,
+  inkLevel,
+  objectiveProgress,
+  percent,
   pendingWords,
   plural,
   SIZES,
   stepsOf,
+  streakWords,
   term,
 } from '@/plan/logic';
+import { usePlan } from '@/plan/PlanProvider';
 import type { Selection } from '@/plan/MandalaBlock';
 import type { Action, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import type { SheetRequest } from '@/plan/useSheet';
 import { Icon } from '@/ui/icons';
 import { iconName } from '@/ui/iconName';
+import { MonthRing } from '@/ui/MonthRing';
 import { Seal } from '@/ui/Seal';
 
 type Props = { data: PlanData; selection: Selection; show: (sheet: SheetRequest) => void };
@@ -32,9 +41,10 @@ export function Detail({ data, selection, show }: Props) {
 
   if (selection.type === 'goal') {
     return (
-      <section className="card detail" aria-label="Meta y visión">
+      <section key="goal" className="card detail" aria-label="Meta y visión">
         <h2>Tu meta de {CURRENT_YEAR}</h2>
         <p className="name">{data.plan?.centralGoal || 'Todavía sin escribir.'}</p>
+        {!!data.progress?.center && <p className="muted">Avance de tu año: {percent(data.progress.center)}</p>}
         <h3>Visión {LAST_YEAR}</h3>
         <p className="name muted">{data.vision || 'Todavía sin escribir.'}</p>
         <button className="button secondary" type="button" onClick={() => show({ type: 'goal' })}>
@@ -47,7 +57,7 @@ export function Detail({ data, selection, show }: Props) {
   const area = areaAt(data, selection.position);
   if (!area) {
     return editable ? (
-      <section className="card detail">
+      <section key={`free-${selection.position}`} className="card detail">
         <p className="muted">Este lugar está libre.</p>
         <button
           className="button secondary"
@@ -61,8 +71,9 @@ export function Detail({ data, selection, show }: Props) {
   }
 
   const archived = data.actions.filter((a) => a.archived && a.areaId === area.id).length;
+  const reached = data.progress?.areas.find((a) => a.areaId === area.id);
   return (
-    <section className="card detail" aria-label={`Área ${area.name}`}>
+    <section key={area.id} className="card detail" aria-label={`Área ${area.name}`}>
       <div className="detail-head">
         <span className="badge">
           <Icon name={iconName(area.icon)} />
@@ -72,6 +83,7 @@ export function Detail({ data, selection, show }: Props) {
           <p className="muted">{plural(actionsIn(data, area).length, 'acción', 'acciones')} de 8</p>
         </div>
       </div>
+      {reached?.complete ? <p>Área completa.</p> : !!reached?.progress && <p>Avance: {percent(reached.progress)}</p>}
       <div className="buttons">
         {editable && (
           <button
@@ -93,13 +105,17 @@ export function Detail({ data, selection, show }: Props) {
 }
 
 function ActionDetail({ data, action, show }: { data: PlanData; action: Action; show: Props['show'] }) {
-  const today = useToday(data.plan?.timezone ?? deviceTimeZone());
+  const today = data.progress!.today;
+  const { announce } = usePlan();
   const { busy, error, save } = useSave();
   const status = data.plan?.status;
   const habit = action.kind === 'habit';
   const { current, pending } = frequencyState(data.schedules, action.id, today);
   const steps = stepsOf(data.steps, action.id);
   const markable = status === 'active' && !action.completedOn;
+  const earned = objectiveProgress(data, action.id)?.points;
+  // The server takes an objective from the first day of the year to the first of the next one.
+  const inYear = today >= `${CURRENT_YEAR}-01-01` && today <= `${CURRENT_YEAR + 1}-01-01`;
 
   const open = (type: 'editAction' | 'frequency' | 'move' | 'remove', label: string) => (
     <button className="button secondary" type="button" onClick={() => show({ type, actionId: action.id })}>
@@ -110,7 +126,7 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
   return (
     <section className="card detail" aria-label={action.title}>
       <div className="detail-head">
-        <Seal icon={iconName(action.icon)} stamped={action.completedOn !== null} />
+        <Seal icon={iconName(action.icon)} stamped={inkLevel(data, action).sealed} />
         <div>
           <h2 className="name">{action.title}</h2>
           <p className="muted name">
@@ -122,6 +138,7 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
         <>
           {current && <p>{frequencyWords(current.frequency)}</p>}
           {pending && <p className="callout">{pendingWords(pending)}</p>}
+          <HabitState data={data} action={action} show={show} />
         </>
       ) : (
         <>
@@ -151,6 +168,29 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
           {steps.length > 0 && status === 'preparation' && (
             <p className="muted">Podrás marcar los pasos cuando actives tu año.</p>
           )}
+          {action.completedOn && !!earned && <p>Ganaste {formatNumber(earned)} puntos.</p>}
+          {status === 'active' &&
+            (!inYear ? (
+              today < `${CURRENT_YEAR}-01-01` && <p className="muted">Podrás darlo por cumplido desde el 1 de enero.</p>
+            ) : action.completedOn ? (
+              <button
+                className="button secondary"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void save(
+                    (api) => api.reopenObjective(action.id),
+                    () => announce(`«${action.title}» volvió a pendiente.`),
+                  )
+                }
+              >
+                Volver a pendiente
+              </button>
+            ) : (
+              <button className="button" type="button" onClick={() => show({ type: 'complete', actionId: action.id })}>
+                Dar por cumplido
+              </button>
+            ))}
           <ErrorText>{error}</ErrorText>
         </>
       )}
@@ -163,5 +203,68 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
         </div>
       )}
     </section>
+  );
+}
+
+/** What a habit has achieved, and its pause. */
+function HabitState({ data, action, show }: { data: PlanData; action: Action; show: Props['show'] }) {
+  const { announce } = usePlan();
+  const { busy, error, save } = useSave();
+  const habit = habitProgress(data, action.id);
+  const status = data.plan?.status;
+  const today = data.progress!.today;
+  const started = status !== 'preparation' && today >= (data.plan?.startsOn ?? `${CURRENT_YEAR}-01-01`);
+  const pause = habit?.pause;
+
+  return (
+    <>
+      {!started || !habit ? (
+        <p className="muted">Se llenará cuando empieces a marcar.</p>
+      ) : (
+        <div className="habit-state">
+          <MonthRing months={habit.months} />
+          <div>
+            {habit.sealed && <p>Sello del año ganado.</p>}
+            <p>
+              {habit.expectedToDate > 0
+                ? `${habit.doneToDate} de ${habit.expectedToDate} · ${percent(habit.doneToDate / habit.expectedToDate)}`
+                : 'Todavía no hay nada que contar.'}
+            </p>
+            <p className="muted">{habit.streak.count > 0 ? streakWords(habit.streak) : 'Sin racha todavía'}</p>
+            <p className="muted">{plural(habit.months.filter((m) => m === 'lit').length, 'mes cumplido', 'meses cumplidos')}</p>
+          </div>
+        </div>
+      )}
+      {pause && (
+        <p className="callout">
+          {pause.startsOn > today ? `En pausa desde el ${formatDay(pause.startsOn)}` : 'En pausa'}
+          {pause.endsOn === `${CURRENT_YEAR}-12-31` ? '.' : ` hasta el ${formatDay(pause.endsOn)}.`}
+        </p>
+      )}
+      {status === 'active' && today <= `${CURRENT_YEAR}-12-31` && (pause || firstPauseDay(data, action.id).day <= `${CURRENT_YEAR}-12-31`) && (
+        <div className="buttons">
+          {pause ? (
+            <button
+              className="button secondary"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void save(
+                  (api) => api.resumeHabit(action.id),
+                  () => announce(`«${action.title}» ya no está en pausa.`),
+                )
+              }
+            >
+              Reanudar
+            </button>
+          ) : (
+            <button className="button secondary" type="button" onClick={() => show({ type: 'pause', actionId: action.id })}>
+              Pausar
+            </button>
+          )}
+        </div>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </>
   );
 }

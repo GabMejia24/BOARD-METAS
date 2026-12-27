@@ -1,12 +1,12 @@
 /* The mandala: 3 x 3 blocks of 3 x 3 squares. Text never stretches a square. */
 
-.screen > .mandala {
+.page > .mandala {
   max-width: 1240px;
 }
 
 /* The header spans the same width as the whole mandala. */
 @media (min-width: 900px) {
-  .screen:has(> .mandala > .mandala-wide) > .header {
+  .page:has(> .mandala > .mandala-wide) > .header {
     max-width: 1218px;
   }
 }
@@ -93,9 +93,9 @@ button.tile.area:focus-visible {
 
 .ink {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
+  transform-origin: bottom;
+  transition: transform var(--motion-slow) var(--ease);
   z-index: -1;
   background: var(--wash);
 }
@@ -237,8 +237,11 @@ button.tile.area:focus-visible {
 }
 
 .mandala-wide .tile {
+  padding: 1px;
   border-radius: 9px;
-  font-size: clamp(0.6875rem, 1.6cqi, 0.8125rem);
+  /* Long area names such as "Entrenamiento" have to stay on one line at 1280 px. */
+  font-size: clamp(0.6875rem, 1.43cqi, 0.8125rem);
+  letter-spacing: -0.01em;
 }
 
 .mandala-wide .tile.empty {
@@ -279,7 +282,7 @@ button.tile.area:focus-visible {
 
 @media (min-width: 1150px) {
   .mandala-wide {
-    grid-template-columns: minmax(0, 900px) minmax(240px, 300px);
+    grid-template-columns: minmax(0, 900px) clamp(240px, 19vw, 300px);
     align-items: start;
   }
 

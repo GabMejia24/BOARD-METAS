@@ -13,7 +13,10 @@ export type SheetRequest =
   | { type: 'archived'; areaId?: string }
   | { type: 'restore'; actionId: string }
   | { type: 'restoreArea'; areaId: string }
-  | { type: 'reward' };
+  | { type: 'reward' }
+  | { type: 'points' }
+  | { type: 'complete'; actionId: string }
+  | { type: 'pause'; actionId: string };
 
 type SheetState = { sheet?: SheetRequest } | null;
 

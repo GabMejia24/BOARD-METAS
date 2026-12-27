@@ -82,3 +82,51 @@ it('serves the app flows to the real Supabase client', async () => {
   expect((await client.rpc('frequency_change_date', { p_action: created.data })).data).toBe('2027-01-01');
   expect((await client.auth.signOut({ scope: 'local' })).error).toBeNull();
 }, 60_000);
+
+it('seeds a plan with history, and serves the marking functions', async () => {
+  const seeded = await startServer({ port: 0, fakeNow: '2027-03-10T12:00:00-04:00', seed: true });
+  try {
+    const client = createClient(seeded.url, DEV_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    await client.auth.signInWithPassword({ email: DEV_USER.email, password: DEV_USER.password });
+    const plan = (await client.from('year_plans').select('id').single()).data as { id: string };
+    const load = async () => {
+      const { data, error } = await client.rpc('plan_progress', { p_plan: plan.id });
+      expect(error).toBeNull();
+      return data as {
+        open_dates: string[];
+        points: { balance: number };
+        habits: {
+          action_id: string;
+          archived: boolean;
+          pause: unknown;
+          days: { due: boolean; available: boolean }[];
+        }[];
+        objectives: { action_id: string; points: number | null }[];
+      };
+    };
+    const before = await load();
+    expect(before.open_dates).toEqual(['2027-03-10', '2027-03-09']);
+    expect(before.points.balance).toBeGreaterThan(0);
+    expect(before.habits.filter((h) => h.pause)).toHaveLength(1);
+    expect(before.habits.filter((h) => h.archived)).toHaveLength(1);
+
+    // March 10 is a Wednesday: the strength habit is due.
+    const due = before.habits.find((h) => h.days[0]?.due)!;
+    const mark = { p_action: due.action_id, p_date: '2027-03-10' };
+    expect(await client.rpc('mark_habit', mark)).toMatchObject({ error: null, status: 204 });
+    expect((await load()).points.balance).toBeGreaterThan(before.points.balance);
+    expect((await client.rpc('unmark_habit', mark)).error).toBeNull();
+
+    const pending = before.objectives.find((o) => o.points === null)!;
+    expect((await client.rpc('complete_objective', { p_action: pending.action_id, p_expected: 400 })).data).toBe(400);
+    expect((await client.rpc('reopen_objective', { p_action: pending.action_id })).error).toBeNull();
+    const pause = await client.rpc('pause_habit', { p_action: due.action_id, p_ends_on: null });
+    expect(pause.data).toBe('2027-03-10');
+    expect((await client.rpc('resume_habit', { p_action: due.action_id })).error).toBeNull();
+    const history = await client.rpc('points_history', { p_plan: plan.id });
+    const weeks = history.data as { total: number }[];
+    expect(weeks.reduce((sum, week) => sum + week.total, 0)).toBe(before.points.balance);
+  } finally {
+    await seeded.close();
+  }
+}, 60_000);

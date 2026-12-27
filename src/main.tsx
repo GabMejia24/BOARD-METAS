@@ -2,6 +2,8 @@ import '@/styles/tokens.css';
 import '@/styles/base.css';
 import '@/styles/plan.css';
 import '@/styles/mandala.css';
+import '@/styles/today.css';
+import '@/styles/motion.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '@/App';

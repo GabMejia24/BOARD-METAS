@@ -24,6 +24,13 @@ export function todayIn(timeZone: string, now = new Date()) {
 
 export const daysBetween = (from: string, to: string) => Math.round((toTime(to) - toTime(from)) / 86_400_000);
 
+export const addDays = (date: string, days: number) => new Date(toTime(date) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** 1 is Monday, 7 is Sunday. */
+export const isoWeekday = (date: string) => new Date(toTime(date)).getUTCDay() || 7;
+
+export const mondayOf = (date: string) => addDays(date, 1 - isoWeekday(date));
+
 const dayFormat = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const weekdayFormat = new Intl.DateTimeFormat('es', { weekday: 'long', timeZone: 'UTC' });
 const yearFormat = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

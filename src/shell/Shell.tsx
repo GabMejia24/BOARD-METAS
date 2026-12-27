@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { BAD_LINK, NOT_CHANGED } from '@/auth/messages';
+import { usePlan } from '@/plan/PlanProvider';
 import { Icon, type IconName } from '@/ui/icons';
 
 const SECTIONS: { to: string; label: string; icon: IconName }[] = [
@@ -30,7 +31,10 @@ function useScreenStart() {
 export function Shell() {
   const { linkError, accountChanged, dismissNotices } = useAuth();
   const notice = accountChanged ? NOT_CHANGED : linkError ? BAD_LINK : null;
+  const { markError, dismissMarkError, announcement } = usePlan();
   useScreenStart();
+  // A new section fades in; moving inside one (blocks, guide steps) does not.
+  const section = useLocation().pathname.split('/')[1];
 
   return (
     <div className="shell">
@@ -56,7 +60,20 @@ export function Shell() {
             </button>
           </div>
         )}
-        <Outlet />
+        <div className="page" key={section}>
+          <Outlet />
+        </div>
+        {markError && (
+          <div className="card toast">
+            <p role="alert">{markError}</p>
+            <button className="link" type="button" onClick={dismissMarkError}>
+              Cerrar aviso
+            </button>
+          </div>
+        )}
+        <p className="visually-hidden" role="status">
+          {announcement}
+        </p>
       </main>
     </div>
   );

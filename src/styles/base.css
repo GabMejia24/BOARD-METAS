@@ -359,9 +359,33 @@ h1:focus-visible {
 }
 
 .nav a[aria-current='page'] {
-  background: var(--tint);
   color: var(--link);
   font-weight: 650;
+}
+
+/* The pill of the current tab, behind its icon and name. */
+.nav a {
+  position: relative;
+  isolation: isolate;
+}
+
+.nav a::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--tint);
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity var(--motion) var(--ease),
+    transform var(--motion) var(--ease);
+}
+
+.nav a[aria-current='page']::before {
+  opacity: 1;
+  transform: none;
 }
 
 .nav svg {
@@ -437,7 +461,7 @@ h1:focus-visible {
 
 /* Screens */
 
-.screen > * {
+.page > * {
   max-width: 560px;
 }
 
@@ -491,7 +515,7 @@ h1:focus-visible {
   color: var(--link);
 }
 
-.screen > .card {
+.page > .card {
   margin-top: 22px;
 }
 
@@ -503,11 +527,16 @@ h1:focus-visible {
   margin-top: 16px;
 }
 
+.screen > .notice,
+.screen > .toast {
+  max-width: 560px;
+}
+
 .screen > .notice {
   margin: 0 0 20px;
 }
 
-.screen > .intro {
+.page > .intro {
   margin-top: 4px;
   color: var(--muted);
 }
@@ -658,7 +687,9 @@ h1:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   *,
-  *::after {
+  *::before,
+  *::after,
+  ::backdrop {
     animation: none !important;
     transition: none !important;
   }
