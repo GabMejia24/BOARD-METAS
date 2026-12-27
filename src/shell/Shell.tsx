@@ -34,13 +34,15 @@ export function Shell() {
   const { markError, dismissMarkError, announcement } = usePlan();
   useScreenStart();
   // A new section fades in; moving inside one (blocks, guide steps) does not.
-  const section = useLocation().pathname.split('/')[1];
+  const { pathname, search } = useLocation();
+  const section = pathname.split('/')[1];
 
   return (
     <div className="shell">
       <nav className="nav">
         {SECTIONS.map(({ to, label, icon }) => (
-          <NavLink key={to} to={to} end={to === '/'}>
+          // Tapping the tab of the mandala on screen keeps the one chosen.
+          <NavLink key={to} to={to === '/mandala' && section === 'mandala' ? to + search : to} end={to === '/'}>
             <Icon name={icon} />
             {label}
           </NavLink>

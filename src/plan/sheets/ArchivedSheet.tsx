@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { ErrorText } from '@/plan/fields';
-import { archivedWith, hasHistory, plural } from '@/plan/logic';
+import {
+  actionsArchivedWith,
+  activeMandalas,
+  archivedWith,
+  areasArchivedWith,
+  hasHistory,
+  MAX_MANDALAS,
+  plural,
+} from '@/plan/logic';
 import type { Action, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import { Icon } from '@/ui/icons';
@@ -19,9 +27,15 @@ export function ArchivedSheet({ data, areaId, onClose, onRestore, onRestoreArea 
   const [confirming, setConfirming] = useState('');
   const { busy, error, save } = useSave();
   const editable = data.plan?.status !== 'closed';
-  const actions = data.actions.filter((a) => a.archived && (!areaId || a.areaId === areaId));
   // Opened from one area, only its actions are of interest.
-  const areas = areaId ? [] : data.areas.filter((a) => a.archived);
+  const mandalas = areaId ? [] : data.mandalas.filter((m) => m.archived);
+  // What went away with a mandala comes back with it, so it is not listed apart.
+  const together = new Set(mandalas.flatMap((m) => [...areasArchivedWith(data, m), ...actionsArchivedWith(data, m)]).map((x) => x.id));
+  const actions = data.actions.filter((a) => a.archived && !together.has(a.id) && (!areaId || a.areaId === areaId));
+  const areas = areaId ? [] : data.areas.filter((a) => a.archived && !together.has(a.id));
+  const full = activeMandalas(data).length >= MAX_MANDALAS;
+  const several = data.mandalas.length > 1;
+  const mandalaName = (id: string | undefined) => data.mandalas.find((m) => m.id === id)?.name;
 
   const remove = (action: Action) => {
     if (confirming !== action.id) return setConfirming(action.id);
@@ -34,6 +48,39 @@ export function ArchivedSheet({ data, areaId, onClose, onRestore, onRestoreArea 
   return (
     <Sheet title="Archivadas" onClose={onClose}>
       <div className="stack">
+        {mandalas.length > 0 && (
+          <>
+            <h3>Mandalas</h3>
+            {editable && full && <p className="muted">Ya tienes 4 mandalas. Archiva uno para recuperar otro.</p>}
+            <ul className="rows">
+              {mandalas.map((mandala) => (
+                <li key={mandala.id}>
+                  <Icon name={iconName(mandala.icon)} />
+                  <span className="what">
+                    <span className="name">{mandala.name}</span>
+                    <small>
+                      Vuelve con {plural(areasArchivedWith(data, mandala).length, 'área', 'áreas')} y{' '}
+                      {plural(actionsArchivedWith(data, mandala).length, 'acción', 'acciones')}
+                    </small>
+                  </span>
+                  {editable && !full && (
+                    <span className="row-buttons">
+                      <button
+                        className="link"
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Recuperar el mandala ${mandala.name}`}
+                        onClick={() => void save((api) => api.restoreMandala(mandala.id))}
+                      >
+                        Recuperar
+                      </button>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {areas.length > 0 && (
           <>
             <h3>Áreas</h3>
@@ -43,7 +90,10 @@ export function ArchivedSheet({ data, areaId, onClose, onRestore, onRestoreArea 
                   <Icon name={iconName(area.icon)} />
                   <span className="what">
                     <span className="name">{area.name}</span>
-                    <small>Vuelve con {plural(archivedWith(data, area).length, 'acción', 'acciones')}</small>
+                    <small>
+                      {several && `${mandalaName(area.mandalaId)} · `}Vuelve con{' '}
+                      {plural(archivedWith(data, area).length, 'acción', 'acciones')}
+                    </small>
                   </span>
                   {editable && (
                     <span className="row-buttons">
@@ -60,9 +110,9 @@ export function ArchivedSheet({ data, areaId, onClose, onRestore, onRestoreArea 
                 </li>
               ))}
             </ul>
-            <h3>Acciones</h3>
           </>
         )}
+        {mandalas.length + areas.length > 0 && <h3>Acciones</h3>}
         {actions.length === 0 && <p className="muted">No tienes acciones archivadas.</p>}
         <ul className="rows">
           {actions.map((action) => (

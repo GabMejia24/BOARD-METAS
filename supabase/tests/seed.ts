@@ -97,6 +97,20 @@ export async function seedDemo(db: PGlite, user: string): Promise<void> {
     pause: [inYear(today), inYear(addDays(today, 6))],
   });
 
+  // The second mandala: one habit repeats the first one, and working at night
+  // goes against sleeping.
+  const finance = await insert('mandalas', {
+    ...own,
+    position: 2,
+    name: 'Finanzas',
+    icon: 'cartera',
+    goal: 'Ahorrar para un fondo de emergencia',
+  });
+  const savings = await area(1, 'Ahorro', 'cartera', { mandala_id: finance });
+  const income = await area(2, 'Ingresos', 'estrella', { mandala_id: finance });
+  await habit(savings, 1, 'Cocinar en casa', 'casa', { times: 5, miss: 8 });
+  await habit(income, 1, 'Trabajar de noche en encargos', 'luna', { times: 2, miss: 5 });
+
   // Correr went from 3 to 4 times a week two Mondays ago.
   const change = inYear(addDays(monday(today), -14));
   if (change > first && weekday(change) === 1) {

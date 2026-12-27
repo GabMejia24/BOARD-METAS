@@ -10,12 +10,13 @@ const b = { user: USER_B };
 const WRITES: Record<string, { insert: string[]; update: string[] }> = {
   vision: { insert: ['body'], update: ['body'] },
   year_plans: { insert: [], update: ['central_goal'] },
-  areas: { insert: ['icon', 'name', 'plan_id', 'position'], update: ['icon', 'name'] },
+  areas: { insert: ['icon', 'mandala_id', 'name', 'plan_id', 'position'], update: ['icon', 'name'] },
+  mandalas: { insert: [], update: ['goal', 'icon', 'name'] },
   rewards: {
     insert: ['archived_at', 'cost', 'icon', 'name', 'plan_id'],
     update: ['archived_at', 'cost', 'icon', 'name'],
   },
-  actions: { insert: [], update: ['due_on', 'icon', 'size', 'title'] },
+  actions: { insert: [], update: ['due_on', 'icon', 'minutes', 'size', 'title'] },
   objective_steps: {
     insert: ['action_id', 'plan_id', 'position', 'title'],
     update: ['done', 'title'],
@@ -35,21 +36,27 @@ const CALLABLE = [
   'archive_action',
   'complete_objective',
   'create_habit',
+  'create_mandala',
   'create_objective',
   'delete_unused_action',
   'frequency_change_date',
   'mark_habit',
   'move_action',
   'move_area',
+  'move_area_to',
   'pause_habit',
   'plan_progress',
   'points_history',
   'remove_area',
+  'remove_mandala',
   'reopen_objective',
   'reorder_steps',
   'restore_action',
   'restore_area',
+  'restore_area_to',
+  'restore_mandala',
   'resume_habit',
+  'set_action_link',
   'set_habit_frequency',
   'start_plan',
   'unmark_habit',
@@ -88,12 +95,14 @@ describe('every public table', () => {
   it('includes all the tables of the design', async () => {
     expect(await publicTables(context().db)).toEqual([
       'action_archives',
+      'action_links',
       'actions',
       'areas',
       'habit_logs',
       'habit_pauses',
       'habit_schedules',
       'habit_seals',
+      'mandalas',
       'objective_steps',
       'processed_ops',
       'redemptions',
@@ -326,7 +335,10 @@ describe('writing into the plan of another account', () => {
 
   it.each(attempts)('B cannot insert into %s of A with its own user_id', async (table, sql) => {
     const { db, data } = context();
-    await fails(db, b, sql, [data.a.plan], '23503', `${table}_plan_id_user_id_fkey`);
+    // For an area, B sees no mandala in that plan to put it in, and that is noticed first.
+    const [code, message] =
+      table === 'areas' ? ['23502', 'mandala_id'] : ['23503', `${table}_plan_id_user_id_fkey`];
+    await fails(db, b, sql, [data.a.plan], code, message);
   });
 
   it('B cannot hang steps from rows of A', async () => {

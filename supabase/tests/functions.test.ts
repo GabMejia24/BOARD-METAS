@@ -675,6 +675,8 @@ describe('locking', () => {
     (await query<{ x: string }>('select xmax::text as x from public.year_plans where id = $1', [id]))[0]?.x;
 
   it('takes the other plans of the user only for direct writes', async () => {
+    // Without its first mandala: inserting one would already lock the new year, and hide a lock.
+    await context().db.exec('alter table public.year_plans disable trigger e_mandala');
     const old = await insert(context().db, 'year_plans', { user_id: USER_A, year: 2026 });
     const before = await lockMark(old);
     await perform('move_action', [data().habit, data().area, 5, null]);

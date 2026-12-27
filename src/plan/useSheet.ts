@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 export type SheetRequest =
-  | { type: 'goal' }
-  | { type: 'area'; position: number }
+  | { type: 'goal'; mandalaId: string }
+  | { type: 'newMandala' }
+  | { type: 'removeMandala'; mandalaId: string }
+  | { type: 'clashes' }
+  | { type: 'link'; actionId: string }
+  | { type: 'area'; mandalaId: string; position: number }
   | { type: 'removeArea'; areaId: string }
   | { type: 'newAction'; areaId: string; position: number }
+  | { type: 'suggestion'; areaId: string; kind: 'habit' | 'objective'; title: string }
   | { type: 'editAction'; actionId: string }
   | { type: 'frequency'; actionId: string }
   | { type: 'move'; actionId: string }

@@ -1,6 +1,16 @@
 import { type FormEvent, useState } from 'react';
 import { ErrorText, SaveButton, TextField, useSuggestedIcon } from '@/plan/fields';
-import { actionsIn, archivedWith, areaAt, freeAreaPositions, plural, SQUARE_NAMES, SQUARES } from '@/plan/logic';
+import {
+  actionsIn,
+  activeMandalas,
+  archivedWith,
+  areaAt,
+  freeAreaPositions,
+  plural,
+  SQUARE_NAMES,
+  SQUARES,
+} from '@/plan/logic';
+import { MandalaField } from '@/plan/MandalaField';
 import type { Area, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import { IconPicker } from '@/ui/IconPicker';
@@ -10,22 +20,40 @@ import { Sheet } from '@/ui/Sheet';
 type Props = { data: PlanData; onClose: () => void };
 
 /** A new area at that place, or the one already there. */
-export function AreaSheet({ data, position, onClose, onRemove }: Props & { position: number; onRemove: (id: string) => void }) {
+export function AreaSheet({
+  data,
+  mandalaId,
+  position,
+  onClose,
+  onRemove,
+}: Props & { mandalaId: string; position: number; onRemove: (id: string) => void }) {
   // Kept from the moment the sheet opens: after saving, the place may hold another area.
-  const [area] = useState(() => areaAt(data, position));
+  const [area] = useState(() => areaAt(data, mandalaId, position));
   const [name, setName] = useState(area?.name ?? '');
   const [icon, setIcon] = useSuggestedIcon(name, 'estrella', area && iconName(area.icon));
-  const [place, setPlace] = useState(position);
+  const [target, setTarget] = useState(mandalaId);
+  const [chosen, setChosen] = useState(position);
   const { busy, error, setError, save } = useSave();
+  const moved = target !== mandalaId;
+  const place = chosen;
+
+  // In another mandala the same place may be taken: suggest a free one, once. What is picked next stands.
+  function chooseMandala(next: string) {
+    setTarget(next);
+    const taken = next !== mandalaId && areaAt(data, next, position);
+    setChosen(taken ? (freeAreaPositions(data, next)[0] ?? position) : position);
+  }
   const plan = data.plan!;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) return setError('Ponle un nombre al área.');
     void save(async (api) => {
-      if (!area) return api.addArea(plan.id, position, name.trim(), icon);
+      if (!area) return api.addArea(plan.id, mandalaId, position, name.trim(), icon);
       if (name.trim() !== area.name || icon !== area.icon) await api.updateArea(area.id, name.trim(), icon);
-      if (place !== area.position) await api.moveArea(area.id, place, areaAt(data, place)?.id ?? null);
+      if (moved || place !== area.position) {
+        await api.moveArea(area.id, target, place, areaAt(data, target, place)?.id ?? null);
+      }
     }, onClose);
   }
 
@@ -34,12 +62,13 @@ export function AreaSheet({ data, position, onClose, onRemove }: Props & { posit
       <form className="stack" onSubmit={submit}>
         <TextField label="Nombre del área" value={name} onChange={setName} maxLength={40} placeholder="Salud" />
         <IconPicker value={icon} onChange={setIcon} />
+        {area && <MandalaField data={data} value={target} onChange={chooseMandala} />}
         {area && (
           <label className="field">
             <span>Lugar en el mandala</span>
-            <select value={place} onChange={(event) => setPlace(Number(event.target.value))}>
+            <select value={place} onChange={(event) => setChosen(Number(event.target.value))}>
               {SQUARES.map((square) => {
-                const other = areaAt(data, square);
+                const other = areaAt(data, target, square);
                 return (
                   <option key={square} value={square}>
                     {SQUARE_NAMES[square]}
@@ -104,10 +133,13 @@ export function RestoreAreaSheet({ data, areaId, onClose }: Props & { areaId: st
     return area && { area, actions: archivedWith(data, area) };
   });
   const [chosen, setChosen] = useState(opened?.area.position ?? 1);
+  const [picked, setPicked] = useState(opened?.area.mandalaId ?? '');
   const { busy, error, save } = useSave();
   if (!opened) return null;
 
-  const free = freeAreaPositions(data);
+  const mandalas = activeMandalas(data);
+  const target = mandalas.find((m) => m.id === picked)?.id ?? mandalas[0]?.id ?? '';
+  const free = freeAreaPositions(data, target);
   const place = free.find((p) => p === chosen) ?? free[0];
 
   return (
@@ -116,7 +148,7 @@ export function RestoreAreaSheet({ data, areaId, onClose }: Props & { areaId: st
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          if (place) void save((api) => api.restoreArea(areaId, place), onClose);
+          if (place) void save((api) => api.restoreArea(areaId, target, place), onClose);
         }}
       >
         <p className="name">{opened.area.name}</p>
@@ -134,6 +166,7 @@ export function RestoreAreaSheet({ data, areaId, onClose }: Props & { areaId: st
         ) : (
           <p>Vuelve sin acciones.</p>
         )}
+        <MandalaField data={data} value={target} onChange={setPicked} />
         {place ? (
           <label className="field">
             <span>Lugar en el mandala</span>

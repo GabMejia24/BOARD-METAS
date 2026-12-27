@@ -104,6 +104,11 @@ it('seeds a plan with history, and serves the marking functions', async () => {
         objectives: { action_id: string; points: number | null }[];
       };
     };
+    const mandalas = await client.from('mandalas').select('name').order('position');
+    expect(mandalas.data).toEqual([{ name: 'Cambio físico' }, { name: 'Finanzas' }]);
+    const titles = (await client.from('actions').select('title')).data as { title: string }[];
+    expect(titles.filter((a) => a.title === 'Cocinar en casa')).toHaveLength(2);
+    expect(titles.map((a) => a.title)).toContain('Trabajar de noche en encargos');
     const before = await load();
     expect(before.open_dates).toEqual(['2027-03-10', '2027-03-09']);
     expect(before.points.balance).toBeGreaterThan(0);

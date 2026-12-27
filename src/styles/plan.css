@@ -524,3 +524,80 @@ h3 {
   padding: 0;
   list-style: none;
 }
+
+/* Choosing among mandalas, and the warnings between their actions */
+
+.selector,
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.mandala > .selector {
+  max-width: 900px;
+}
+
+.selector a,
+.filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.selector a svg {
+  flex: none;
+  font-size: 20px;
+}
+
+.selector a[aria-current='true'],
+.filter button[aria-pressed='true'] {
+  border-color: var(--ink);
+  font-weight: 650;
+}
+
+.selector .link {
+  padding: 0 6px;
+}
+
+.empty-mandala {
+  max-width: 560px;
+  margin-top: 14px;
+}
+
+.clashes {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clashes li {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--tint);
+  overflow-wrap: anywhere;
+}
+
+/* Focused by the app when the warning appears; it is not a control. */
+.clash-notice:focus-visible {
+  outline: none;
+}
+
+.detail > .link {
+  justify-self: start;
+}

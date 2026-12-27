@@ -175,7 +175,11 @@ export async function seedAccounts(db: PGlite): Promise<{ a: Year; b: Year }> {
     await db.query('insert into auth.users (id) values ($1)', [user]);
     await insert(db, 'vision', { user_id: user, body: 'Vision' });
     await insert(db, 'processed_ops', { user_id: user, op_id: user, kind: 'mark', result: '{}' });
-    years.push(await seedYear(db, user, 2027));
+    const year = await seedYear(db, user, 2027);
+    // Here and not in seedYear, which also seeds databases older than this table.
+    const [action_a, action_b] = [year.habit, year.objective].sort();
+    await insert(db, 'action_links', { user_id: user, plan_id: year.plan, action_a, action_b, kind: 'ok' });
+    years.push(year);
   }
   const [a, b] = years;
   if (!a || !b) throw new Error('seed failed');

@@ -10,12 +10,14 @@ export function TextField({
   onChange,
   maxLength,
   placeholder,
+  inputMode,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
   placeholder?: string;
+  inputMode?: 'numeric';
 }) {
   return (
     <label className="field">
@@ -25,6 +27,7 @@ export function TextField({
         maxLength={maxLength}
         placeholder={placeholder}
         autoComplete="off"
+        inputMode={inputMode}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>
@@ -120,6 +123,29 @@ export function FrequencyFields({ value, onChange }: { value: Frequency; onChang
         />
       )}
     </>
+  );
+}
+
+/** Null when left empty, undefined when it is not a number of minutes that can be saved. */
+export function parseMinutes(text: string): number | null | undefined {
+  const value = text.trim();
+  if (!value) return null;
+  const minutes = Number(value);
+  return /^\d+$/.test(value) && minutes >= 1 && minutes <= 600 ? minutes : undefined;
+}
+
+export const MINUTES_PROBLEM = 'Escribe los minutos como un número entre 1 y 600.';
+
+export function MinutesField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <TextField
+      label="¿Cuánto te toma?"
+      value={value}
+      onChange={onChange}
+      maxLength={3}
+      placeholder="Minutos (opcional)"
+      inputMode="numeric"
+    />
   );
 }
 

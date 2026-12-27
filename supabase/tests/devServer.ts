@@ -26,7 +26,7 @@ type Claims = { sub: string; role: string; exp: number; session_id: string };
 type Column = { type: string };
 type Schema = {
   tables: Map<string, { columns: Map<string, Column>; key: string[] }>;
-  functions: Map<string, { args: Map<string, string>; returnsVoid: boolean }>;
+  functions: Map<string, { args: Map<string, string>; required: string[]; returnsVoid: boolean }>;
 };
 
 class HttpError extends Error {
@@ -55,15 +55,18 @@ async function readSchema(db: PGlite): Promise<Schema> {
     if (key) table.key.push(c);
     schema.tables.set(t, table);
   }
-  const functions = await db.query<{ name: string; names: string[] | null; types: string[]; void: boolean }>(
+  const functions = await db.query<{ name: string; names: string[] | null; types: string[]; void: boolean; defaults: number }>(
     `select p.proname as name, p.proargnames as names, p.prorettype = 'void'::regtype as void,
+        p.pronargdefaults as defaults,
         array(select format_type(t, null) from unnest(p.proargtypes) with ordinality u (t, n) order by n) as types
        from pg_proc p
       where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype`,
   );
   for (const row of functions.rows) {
     const args = new Map(row.types.map((type, i) => [row.names?.[i] ?? '', type]));
-    schema.functions.set(row.name, { args, returnsVoid: row.void });
+    // Only the last arguments have defaults.
+    const required = [...args.keys()].slice(0, args.size - row.defaults);
+    schema.functions.set(row.name, { args, required, returnsVoid: row.void });
   }
   return schema;
 }
@@ -308,7 +311,12 @@ async function rpcRequest(tx: Transaction, schema: Schema, request: RestRequest)
   const fn = schema.functions.get(name);
   const args = (request.body ?? {}) as Json;
   const keys = Object.keys(args);
-  if (request.method !== 'POST' || !fn || keys.length !== fn.args.size || !keys.every((key) => fn.args.has(key))) {
+  if (
+    request.method !== 'POST' ||
+    !fn ||
+    !keys.every((key) => fn.args.has(key)) ||
+    !fn.required.every((key) => keys.includes(key))
+  ) {
     throw new HttpError(404, 'PGRST202', `Could not find the function public.${name}(${keys.join(', ')})`);
   }
   // Each argument is taken from the JSON body and cast to its declared type.

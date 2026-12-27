@@ -1,6 +1,6 @@
 import { CURRENT_YEAR } from '@/lib/edition';
 import { actionAt, areaAt, barRatio, GRID, inkLevel, percent, SQUARE_NAMES } from '@/plan/logic';
-import type { Action, PlanData } from '@/plan/types';
+import type { Action, Mandala, PlanData } from '@/plan/types';
 import { Icon } from '@/ui/icons';
 import { iconName } from '@/ui/iconName';
 import { Seal } from '@/ui/Seal';
@@ -17,6 +17,7 @@ export type TileHandlers = {
 
 type Props = {
   data: PlanData;
+  mandala: Mandala;
   /** 0 is the centre; 1 to 8 are the areas. */
   block: number;
   /** Icons only, without controls: the phone overview. */
@@ -35,7 +36,7 @@ function Meter({ ratio }: { ratio: number | null | undefined }) {
   );
 }
 
-export function MandalaBlock({ data, block, mini = false, selected, handlers }: Props) {
+export function MandalaBlock({ data, mandala, block, mini = false, selected, handlers }: Props) {
   const editable = data.plan?.status !== 'closed';
 
   function cell(square: number) {
@@ -50,17 +51,17 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
           </span>
         );
       }
-      const reached = data.progress?.center;
+      const reached = data.progress?.mandalas.find((m) => m.mandalaId === mandala.id)?.progress;
       return (
         <button
           className="tile goal"
           type="button"
-          aria-label={`Meta de ${CURRENT_YEAR}: ${data.plan?.centralGoal || 'sin escribir'}${reached ? `, avance ${percent(reached)}` : ''}`}
+          aria-label={`Meta de ${CURRENT_YEAR}: ${mandala.goal || 'sin escribir'}${reached ? `, avance ${percent(reached)}` : ''}`}
           aria-pressed={selected?.type === 'goal'}
           onClick={handlers?.onGoal}
         >
           <span className="piece">
-            <span className="label">{data.plan?.centralGoal || 'Tu meta'}</span>
+            <span className="label">{mandala.goal || 'Tu meta'}</span>
           </span>
           <Meter ratio={reached} />
         </button>
@@ -70,7 +71,7 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
     // An area: around the centre, or in the middle of its own block.
     if (block === 0 || square === 0) {
       const position = block === 0 ? square : block;
-      const area = areaAt(data, position);
+      const area = areaAt(data, mandala.id, position);
       if (!area) {
         if (mini || !editable) return <span className="tile empty">{editable ? '+' : ''}</span>;
         return (
@@ -111,7 +112,7 @@ export function MandalaBlock({ data, block, mini = false, selected, handlers }: 
     }
 
     // Around an area that does not exist there is nothing to add yet.
-    const area = areaAt(data, block);
+    const area = areaAt(data, mandala.id, block);
     const action = area && actionAt(data, area, square);
     if (!action) {
       if (!area || !editable) return <span className="tile empty" />;

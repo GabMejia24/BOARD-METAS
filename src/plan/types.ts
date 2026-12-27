@@ -15,8 +15,23 @@ export type Plan = {
   startsOn: string | null;
 };
 
+export type Mandala = {
+  id: string;
+  position: number;
+  name: string;
+  icon: string;
+  goal: string;
+  archived: boolean;
+  /** A mandala and what was archived with it share this moment. */
+  archivedAt: string | null;
+};
+
+/** What the person said about two actions: they clash, or the warning was wrong. */
+export type ActionLink = { a: string; b: string; kind: 'clash' | 'ok' };
+
 export type Area = {
   id: string;
+  mandalaId: string;
   position: number;
   name: string;
   icon: string;
@@ -36,6 +51,8 @@ export type Action = {
   dueOn: string | null;
   size: ObjectiveSize | null;
   completedOn: string | null;
+  /** How long a habit takes, when the person said. */
+  minutes: number | null;
   archived: boolean;
   archivedAt: string | null;
 };
@@ -49,7 +66,9 @@ export type Reward = { id: string; name: string; icon: string; cost: number };
 export type PlanData = {
   vision: string;
   plan: Plan | null;
-  /** Archived areas and actions are included; see the `archived` flag. */
+  /** Archived mandalas, areas and actions are included; see the `archived` flag. */
+  mandalas: Mandala[];
+  links: ActionLink[];
   areas: Area[];
   actions: Action[];
   schedules: Schedule[];
@@ -91,6 +110,8 @@ export type ObjectiveProgress = { actionId: string; hasHistory: boolean; progres
 
 export type AreaProgress = { areaId: string; progress: number | null; complete: boolean };
 
+export type MandalaProgress = { mandalaId: string; progress: number | null; complete: boolean };
+
 export type Progress = {
   today: string;
   /** Dates that can be marked today, newest first. */
@@ -99,6 +120,7 @@ export type Progress = {
   habits: HabitProgress[];
   objectives: ObjectiveProgress[];
   areas: AreaProgress[];
+  mandalas: MandalaProgress[];
   center: number | null;
 };
 

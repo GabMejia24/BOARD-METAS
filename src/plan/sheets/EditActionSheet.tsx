@@ -1,6 +1,17 @@
 import { type FormEvent, useState } from 'react';
 import { CURRENT_YEAR } from '@/lib/edition';
-import { ErrorText, ObjectiveFields, SaveButton, TextField, useSuggestedIcon } from '@/plan/fields';
+import { ClashNotice, useClashGuard } from '@/plan/ClashNotice';
+import { ratedActions } from '@/plan/conflicts';
+import {
+  ErrorText,
+  MinutesField,
+  MINUTES_PROBLEM,
+  ObjectiveFields,
+  parseMinutes,
+  SaveButton,
+  TextField,
+  useSuggestedIcon,
+} from '@/plan/fields';
 import { stepsOf } from '@/plan/logic';
 import type { Action, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
@@ -15,7 +26,9 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
     icon: iconName(action.icon),
     dueOn: action.dueOn ?? '',
     size: action.size ?? 'small',
+    minutes: action.minutes === null ? '' : String(action.minutes),
   }));
+  const [minutes, setMinutes] = useState(opened.minutes);
   const [title, setTitle] = useState(opened.title);
   const [icon, setIcon] = useSuggestedIcon(title, 'estrella', opened.icon);
   const [dueOn, setDueOn] = useState(opened.dueOn);
@@ -24,6 +37,7 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
   const [names, setNames] = useState<Record<string, { value: string; from: string }>>({});
   const [added, setAdded] = useState('');
   const { busy, error, setError, save } = useSave();
+  const guard = useClashGuard(data);
   const steps = stepsOf(data.steps, action.id);
   const locked = action.completedOn !== null;
   const objective = action.kind === 'objective';
@@ -34,19 +48,27 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
     if (objective && !dueOn) return setError('Elige la fecha límite.');
     const renamed = steps.filter((step) => names[step.id] && names[step.id]!.value !== names[step.id]!.from);
     if (renamed.some((step) => !names[step.id]!.value.trim())) return setError('Cada paso necesita un nombre.');
+    const takes = objective ? null : parseMinutes(minutes);
+    if (takes === undefined) return setError(MINUTES_PROBLEM);
     const changes = {
       ...(title !== opened.title && { title: title.trim() }),
       ...(icon !== opened.icon && { icon }),
       ...(objective && dueOn !== opened.dueOn && { dueOn }),
       ...(objective && size !== opened.size && { size }),
+      ...(!objective && minutes !== opened.minutes && { minutes: takes }),
     };
     // A step typed but not yet added is part of what is being saved.
     const pending = objective && !locked ? added.trim() : '';
-    void save(async (api) => {
-      if (Object.keys(changes).length > 0) await api.updateAction(action.id, changes);
-      for (const step of renamed) await api.updateStep(step.id, { title: names[step.id]!.value.trim() });
-      if (pending) await api.addStep(data.plan!.id, action.id, nextPosition(), pending);
-    }, onClose);
+    const store = () =>
+      save(async (api) => {
+        if (Object.keys(changes).length > 0) await api.updateAction(action.id, changes);
+        for (const step of renamed) await api.updateStep(step.id, { title: names[step.id]!.value.trim() });
+        if (pending) await api.addStep(data.plan!.id, action.id, nextPosition(), pending);
+      }, onClose);
+    // Only the name and the minutes can start a clash.
+    const current = ratedActions(data).find((item) => item.id === action.id);
+    if (!current || (changes.title === undefined && changes.minutes === undefined)) return void store();
+    guard.check({ ...current, title: title.trim(), minutes: takes }, store);
   }
 
   const nextPosition = () => Math.max(0, ...steps.map((step) => step.position)) + 1;
@@ -69,9 +91,18 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
 
   return (
     <Sheet title={objective ? 'Editar objetivo' : 'Editar hábito'} onClose={onClose}>
+      {guard.pending ? (
+        <ClashNotice
+          data={data}
+          guard={guard}
+          busy={busy}
+          onUseExisting={title === opened.title ? undefined : onClose}
+        />
+      ) : (
       <form className="stack" onSubmit={submit} noValidate>
         <TextField label="Nombre" value={title} onChange={setTitle} maxLength={80} />
         <IconPicker value={icon} onChange={setIcon} />
+        {!objective && <MinutesField value={minutes} onChange={setMinutes} />}
         {objective && (
           <>
             <ObjectiveFields
@@ -144,6 +175,7 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
         <ErrorText>{error}</ErrorText>
         <SaveButton busy={busy}>Guardar</SaveButton>
       </form>
+      )}
     </Sheet>
   );
 }

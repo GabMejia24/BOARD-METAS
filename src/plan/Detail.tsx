@@ -1,8 +1,11 @@
 import { CURRENT_YEAR, LAST_YEAR } from '@/lib/edition';
+import { ClashList } from '@/plan/ClashList';
+import { findClashes, ratedActions } from '@/plan/conflicts';
 import { formatDay, formatFull } from '@/plan/dates';
 import { ErrorText } from '@/plan/fields';
 import {
   actionsIn,
+  activeMandalas,
   areaAt,
   firstPauseDay,
   formatNumber,
@@ -10,6 +13,7 @@ import {
   frequencyWords,
   habitProgress,
   inkLevel,
+  mandalaOf,
   objectiveProgress,
   percent,
   pendingWords,
@@ -21,7 +25,7 @@ import {
 } from '@/plan/logic';
 import { usePlan } from '@/plan/PlanProvider';
 import type { Selection } from '@/plan/MandalaBlock';
-import type { Action, PlanData } from '@/plan/types';
+import type { Action, Mandala, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import type { SheetRequest } from '@/plan/useSheet';
 import { Icon } from '@/ui/icons';
@@ -29,32 +33,49 @@ import { iconName } from '@/ui/iconName';
 import { MonthRing } from '@/ui/MonthRing';
 import { Seal } from '@/ui/Seal';
 
-type Props = { data: PlanData; selection: Selection; show: (sheet: SheetRequest) => void };
+type Props = { data: PlanData; mandala: Mandala; selection: Selection; show: (sheet: SheetRequest) => void };
 
-export function Detail({ data, selection, show }: Props) {
+export function Detail({ data, mandala, selection, show }: Props) {
   const editable = data.plan?.status !== 'closed';
 
   if (selection.type === 'action') {
+    // Once moved to another mandala it is no longer on screen, so neither is its detail.
     const action = data.actions.find((a) => a.id === selection.id && !a.archived);
-    return action ? <ActionDetail key={action.id} data={data} action={action} show={show} /> : null;
+    return action && mandalaOf(data, action)?.id === mandala.id ? (
+      <ActionDetail key={action.id} data={data} action={action} show={show} />
+    ) : null;
   }
 
   if (selection.type === 'goal') {
+    const several = activeMandalas(data).length > 1;
+    const reached = data.progress?.mandalas.find((m) => m.mandalaId === mandala.id)?.progress;
     return (
       <section key="goal" className="card detail" aria-label="Meta y visión">
         <h2>Tu meta de {CURRENT_YEAR}</h2>
-        <p className="name">{data.plan?.centralGoal || 'Todavía sin escribir.'}</p>
+        <p className="name">{mandala.goal || 'Todavía sin escribir.'}</p>
+        {several && !!reached && <p className="muted">Avance de este mandala: {percent(reached)}</p>}
         {!!data.progress?.center && <p className="muted">Avance de tu año: {percent(data.progress.center)}</p>}
         <h3>Visión {LAST_YEAR}</h3>
         <p className="name muted">{data.vision || 'Todavía sin escribir.'}</p>
-        <button className="button secondary" type="button" onClick={() => show({ type: 'goal' })}>
-          {editable ? 'Editar meta y visión' : 'Editar visión'}
-        </button>
+        <div className="buttons">
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => show({ type: 'goal', mandalaId: mandala.id })}
+          >
+            {editable ? 'Editar meta y visión' : 'Editar visión'}
+          </button>
+          {editable && (
+            <button className="button secondary" type="button" onClick={() => show({ type: 'clashes' })}>
+              Revisar choques
+            </button>
+          )}
+        </div>
       </section>
     );
   }
 
-  const area = areaAt(data, selection.position);
+  const area = areaAt(data, mandala.id, selection.position);
   if (!area) {
     return editable ? (
       <section key={`free-${selection.position}`} className="card detail">
@@ -62,7 +83,7 @@ export function Detail({ data, selection, show }: Props) {
         <button
           className="button secondary"
           type="button"
-          onClick={() => show({ type: 'area', position: selection.position })}
+          onClick={() => show({ type: 'area', mandalaId: mandala.id, position: selection.position })}
         >
           Añadir un área
         </button>
@@ -89,7 +110,7 @@ export function Detail({ data, selection, show }: Props) {
           <button
             className="button secondary"
             type="button"
-            onClick={() => show({ type: 'area', position: area.position })}
+            onClick={() => show({ type: 'area', mandalaId: mandala.id, position: area.position })}
           >
             Editar área
           </button>
@@ -194,6 +215,7 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
           <ErrorText>{error}</ErrorText>
         </>
       )}
+      <Clashes data={data} action={action} show={show} />
       {status !== 'closed' && (
         <div className="buttons">
           {open('editAction', 'Editar')}
@@ -203,6 +225,27 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
         </div>
       )}
     </section>
+  );
+}
+
+function Clashes({ data, action, show }: { data: PlanData; action: Action; show: Props['show'] }) {
+  const rated = ratedActions(data);
+  const pending = rated.filter((item) => !item.done);
+  const clashes = findClashes(rated, data.links).filter((clash) => clash.ids.includes(action.id));
+  return (
+    <>
+      {clashes.length > 0 && (
+        <>
+          <h3>Choca con…</h3>
+          <ClashList data={data} clashes={clashes} from={action.id} />
+        </>
+      )}
+      {data.plan?.status !== 'closed' && !action.completedOn && pending.length > 1 && (
+        <button className="link" type="button" onClick={() => show({ type: 'link', actionId: action.id })}>
+          Marcar un choque
+        </button>
+      )}
+    </>
   );
 }
 

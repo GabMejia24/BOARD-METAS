@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   Action,
+  ActionLink,
   Area,
   Frequency,
+  Mandala,
   ObjectiveSize,
   Plan,
   PlanData,
@@ -28,7 +30,23 @@ type PlanRow = {
   timezone: string | null;
   starts_on: string | null;
 };
-type AreaRow = { id: string; position: number; name: string; icon: string; archived_at: string | null };
+type MandalaRow = {
+  id: string;
+  position: number;
+  name: string;
+  icon: string;
+  goal: string;
+  archived_at: string | null;
+};
+type AreaRow = {
+  id: string;
+  mandala_id: string;
+  position: number;
+  name: string;
+  icon: string;
+  archived_at: string | null;
+};
+type LinkRow = { action_a: string; action_b: string; kind: ActionLink['kind'] };
 type ActionRow = {
   id: string;
   area_id: string;
@@ -40,6 +58,7 @@ type ActionRow = {
   due_on: string | null;
   size: ObjectiveSize | null;
   completed_on: string | null;
+  minutes: number | null;
   archived_at: string | null;
 };
 type ScheduleRow = {
@@ -72,6 +91,7 @@ type ProgressRow = {
   }[];
   objectives: { action_id: string; archived: boolean; has_history: boolean; progress: number; points: number | null }[];
   areas: { area_id: string; progress: number | null; complete: boolean }[];
+  mandalas: { mandala_id: string; progress: number | null; complete: boolean }[];
   center: number | null;
 };
 type PointsItemRow =
@@ -106,11 +126,16 @@ const toProgress = (row: ProgressRow): Progress => ({
     points: o.points,
   })),
   areas: row.areas.map((area) => ({ areaId: area.area_id, progress: area.progress, complete: area.complete })),
+  mandalas: row.mandalas.map((m) => ({ mandalaId: m.mandala_id, progress: m.progress, complete: m.complete })),
   center: row.center,
 });
 
 /** Whether the tables and plan_progress, read apart, tell the same story. */
-function agree(actions: ActionRow[], progress: ProgressRow) {
+function agree(mandalas: MandalaRow[], areas: AreaRow[], actions: ActionRow[], progress: ProgressRow) {
+  const known = new Set(mandalas.map((m) => m.id));
+  const counted = new Set(progress.mandalas.map((m) => m.mandala_id));
+  if (!areas.every((area) => known.has(area.mandala_id))) return false;
+  if (!mandalas.every((m) => m.archived_at !== null || counted.has(m.id))) return false;
   const habits = new Map(progress.habits.map((h) => [h.action_id, h]));
   const objectives = new Map(progress.objectives.map((o) => [o.action_id, o]));
   return (
@@ -134,6 +159,8 @@ const frequencyArgs = (frequency: Frequency) =>
   frequency.mode === 'days'
     ? { p_mode: 'days', p_weekdays: frequency.weekdays, p_times: null }
     : { p_mode: 'times', p_weekdays: null, p_times: frequency.times };
+
+export type MandalaFields = { name: string; icon: string; goal: string };
 
 export type NewAction = { areaId: string; position: number; title: string; icon: string };
 
@@ -175,18 +202,37 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     const vision = visions[0]?.body ?? '';
     const row = plans[0];
     if (!row) {
-      const data = { vision, plan: null, areas: [], actions: [], schedules: [], steps: [], rewards: [], progress: null };
+      const data: PlanData = {
+        vision,
+        plan: null,
+        mandalas: [],
+        links: [],
+        areas: [],
+        actions: [],
+        schedules: [],
+        steps: [],
+        rewards: [],
+        progress: null,
+      };
       return { data, consistent: true };
     }
 
-    const [areas, actions, schedules, steps, rewards, progress] = await Promise.all([
+    const [mandalas, links, areas, actions, schedules, steps, rewards, progress] = await Promise.all([
+      rows<MandalaRow>(
+        db.from('mandalas').select('id, position, name, icon, goal, archived_at').eq('plan_id', row.id).order('position'),
+      ),
+      rows<LinkRow>(db.from('action_links').select('action_a, action_b, kind').eq('plan_id', row.id)),
       rows<AreaRow>(
-        db.from('areas').select('id, position, name, icon, archived_at').eq('plan_id', row.id).order('position'),
+        db
+          .from('areas')
+          .select('id, mandala_id, position, name, icon, archived_at')
+          .eq('plan_id', row.id)
+          .order('position'),
       ),
       rows<ActionRow>(
         db
           .from('actions')
-          .select('id, area_id, position, kind, title, icon, starts_on, due_on, size, completed_on, archived_at')
+          .select('id, area_id, position, kind, title, icon, starts_on, due_on, size, completed_on, minutes, archived_at')
           .eq('plan_id', row.id)
           .order('position'),
       ),
@@ -216,8 +262,21 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         timezone: row.timezone,
         startsOn: row.starts_on,
       },
+      mandalas: mandalas.map(
+        ({ archived_at, ...mandala }): Mandala => ({
+          ...mandala,
+          archived: archived_at !== null,
+          archivedAt: archived_at,
+        }),
+      ),
+      links: links.map((l) => ({ a: l.action_a, b: l.action_b, kind: l.kind })),
       areas: areas.map(
-        ({ archived_at, ...area }): Area => ({ ...area, archived: archived_at !== null, archivedAt: archived_at }),
+        ({ archived_at, mandala_id, ...area }): Area => ({
+          ...area,
+          mandalaId: mandala_id,
+          archived: archived_at !== null,
+          archivedAt: archived_at,
+        }),
       ),
       actions: actions.map((a) => ({
         id: a.id,
@@ -230,6 +289,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         dueOn: a.due_on,
         size: a.size,
         completedOn: a.completed_on,
+        minutes: a.minutes,
         archived: a.archived_at !== null,
         archivedAt: a.archived_at,
       })),
@@ -245,7 +305,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       rewards,
       progress: toProgress(progress),
     };
-    return { data, consistent: agree(actions, progress) };
+    return { data, consistent: agree(mandalas, areas, actions, progress) };
   }
 
   return {
@@ -287,20 +347,40 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         db.rpc('activate_year', { p_plan: planId, p_timezone: timezone, p_from_day_one: fromDayOne }),
       )) as string,
 
-    addArea: (planId: string, position: number, name: string, icon: string) =>
-      sendRows(db.from('areas').insert({ plan_id: planId, position, name, icon }).select('id')),
+    createMandala: async (planId: string, { name, icon, goal }: MandalaFields) =>
+      (await send(
+        db.rpc('create_mandala', { p_plan: planId, p_name: name, p_icon: icon, p_goal: goal }),
+      )) as string,
+    updateMandala: (id: string, changes: Partial<MandalaFields>) =>
+      sendRows(db.from('mandalas').update(changes).eq('id', id).select('id')),
+    removeMandala: async (id: string) =>
+      (await send(db.rpc('remove_mandala', { p_mandala: id }))) as 'deleted' | 'archived',
+    restoreMandala: async (id: string) => {
+      await send(db.rpc('restore_mandala', { p_mandala: id }));
+    },
+
+    addArea: (planId: string, mandalaId: string, position: number, name: string, icon: string) =>
+      sendRows(
+        db.from('areas').insert({ plan_id: planId, mandala_id: mandalaId, position, name, icon }).select('id'),
+      ),
     updateArea: (id: string, name: string, icon: string) =>
       sendRows(db.from('areas').update({ name, icon }).eq('id', id).select('id')),
     /** `expected` is who was seen in that place, so a change made elsewhere is not overwritten. */
-    moveArea: async (id: string, position: number, expected: string | null) => {
-      await send(db.rpc('move_area', { p_area: id, p_position: position, p_expected: expected }));
+    moveArea: async (id: string, mandalaId: string, position: number, expected: string | null) => {
+      await send(
+        db.rpc('move_area_to', { p_area: id, p_mandala: mandalaId, p_position: position, p_expected: expected }),
+      );
     },
-    restoreArea: async (id: string, position: number) => {
-      await send(db.rpc('restore_area', { p_area: id, p_position: position }));
+    restoreArea: async (id: string, mandalaId: string, position: number) => {
+      await send(db.rpc('restore_area_to', { p_area: id, p_mandala: mandalaId, p_position: position }));
     },
     removeArea: async (id: string) => (await send(db.rpc('remove_area', { p_area: id }))) as 'deleted' | 'archived',
 
-    createHabit: async ({ areaId, position, title, icon }: NewAction, frequency: Frequency) => {
+    createHabit: async (
+      { areaId, position, title, icon }: NewAction,
+      frequency: Frequency,
+      minutes: number | null = null,
+    ) => {
       await send(
         db.rpc('create_habit', {
           p_area: areaId,
@@ -308,6 +388,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
           p_title: title,
           p_icon: icon,
           ...frequencyArgs(frequency),
+          p_minutes: minutes,
         }),
       );
     },
@@ -329,7 +410,10 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         }),
       );
     },
-    updateAction: (id: string, changes: { title?: string; icon?: string; dueOn?: string; size?: ObjectiveSize }) => {
+    updateAction: (
+      id: string,
+      changes: { title?: string; icon?: string; dueOn?: string; size?: ObjectiveSize; minutes?: number | null },
+    ) => {
       const { dueOn, ...rest } = changes;
       return sendRows(
         db
@@ -357,6 +441,11 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     },
     deleteAction: async (id: string) => {
       await send(db.rpc('delete_unused_action', { p_action: id }));
+    },
+
+    /** `null` removes what was said about the pair; the order of the two does not matter. */
+    setActionLink: async (a: string, b: string, kind: ActionLink['kind'] | null) => {
+      await send(db.rpc('set_action_link', { p_a: a, p_b: b, p_kind: kind }));
     },
 
     addStep: (planId: string, actionId: string, position: number, title: string) =>

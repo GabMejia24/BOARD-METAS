@@ -5,10 +5,13 @@ import { AreaSheet, RemoveAreaSheet, RestoreAreaSheet } from '@/plan/sheets/Area
 import { EditActionSheet } from '@/plan/sheets/EditActionSheet';
 import { GoalSheet } from '@/plan/sheets/GoalSheet';
 import { NewActionSheet } from '@/plan/sheets/NewActionSheet';
+import { ClashesSheet, LinkSheet } from '@/plan/sheets/ClashSheets';
 import { CompleteSheet } from '@/plan/sheets/CompleteSheet';
+import { NewMandalaSheet, RemoveMandalaSheet } from '@/plan/sheets/MandalaSheets';
 import { PauseSheet } from '@/plan/sheets/PauseSheet';
 import { PointsSheet } from '@/plan/sheets/PointsSheet';
 import { RewardSheet } from '@/plan/sheets/RewardSheet';
+import { SuggestionSheet } from '@/plan/sheets/SuggestionSheet';
 import type { Action, PlanData } from '@/plan/types';
 import type { SheetRequest, useSheet } from '@/plan/useSheet';
 
@@ -38,11 +41,27 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
 
   switch (sheet.type) {
     case 'goal':
-      return <GoalSheet data={data} onClose={close} />;
+      return (
+        <GoalSheet
+          data={data}
+          mandalaId={sheet.mandalaId}
+          onClose={close}
+          onArchive={() => show({ type: 'removeMandala', mandalaId: sheet.mandalaId })}
+        />
+      );
+    case 'newMandala':
+      return <NewMandalaSheet data={data} onClose={close} />;
+    case 'removeMandala':
+      return <RemoveMandalaSheet data={data} mandalaId={sheet.mandalaId} onClose={close} />;
+    case 'clashes':
+      return <ClashesSheet data={data} onClose={close} />;
+    case 'link':
+      return forAction(sheet.actionId, (action) => <LinkSheet data={data} action={action} onClose={close} />);
     case 'area':
       return (
         <AreaSheet
           data={data}
+          mandalaId={sheet.mandalaId}
           position={sheet.position}
           onClose={close}
           onRemove={(areaId) => show({ type: 'removeArea', areaId })}
@@ -50,6 +69,8 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
       );
     case 'removeArea':
       return <RemoveAreaSheet data={data} areaId={sheet.areaId} onClose={close} />;
+    case 'suggestion':
+      return <SuggestionSheet data={data} areaId={sheet.areaId} kind={sheet.kind} title={sheet.title} onClose={close} />;
     case 'newAction':
       return <NewActionSheet data={data} areaId={sheet.areaId} position={sheet.position} onClose={close} />;
     case 'editAction':

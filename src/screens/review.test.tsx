@@ -201,6 +201,7 @@ it('says the progress in the name of every tile that has some', async () => {
     p.habits[0]!.progress = 0.999;
     p.areas[0]!.progress = 0.4;
     p.center = 0.2;
+    p.mandalas[0]!.progress = 0.2;
   };
   const { user } = open('/mandala/1', db);
   const run = await findButton('Correr, 99 %');

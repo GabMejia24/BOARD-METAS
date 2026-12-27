@@ -39,6 +39,10 @@ const MESSAGES: Record<string, string> = {
   date_changed: 'La fecha desde la que vale cambió. Mira la nueva y confirma otra vez.',
   place_changed: 'Ese lugar cambió mientras tanto. Revísalo y vuelve a intentarlo.',
   area_not_archived: 'Esta área ya está en tu mandala. No hace falta recuperarla.',
+  mandala_limit: 'Ya tienes 4 mandalas. Archiva uno para añadir otro.',
+  last_mandala: 'Es tu único mandala, así que no se puede archivar.',
+  mandala_archived: 'Ese mandala está archivado. Elige otro.',
+  mandala_not_archived: 'Ese mandala ya está activo. No hace falta recuperarlo.',
   action_has_history: 'Esta acción ya tiene registros, así que no se borra. Puedes archivarla.',
 };
 

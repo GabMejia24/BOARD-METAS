@@ -1,12 +1,16 @@
 import { type FormEvent, useState } from 'react';
 import { CURRENT_YEAR } from '@/lib/edition';
 import { deviceTimeZone, useToday } from '@/plan/dates';
+import { ClashNotice, useClashGuard } from '@/plan/ClashNotice';
 import {
   DEFAULT_FREQUENCY,
   ErrorText,
   FrequencyFields,
   frequencyProblem,
+  MinutesField,
+  MINUTES_PROBLEM,
   ObjectiveFields,
+  parseMinutes,
   SaveButton,
   TextField,
   useSuggestedIcon,
@@ -25,10 +29,12 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
   const [title, setTitle] = useState('');
   const [icon, setIcon] = useSuggestedIcon(title, iconName(area?.icon ?? ''));
   const [frequency, setFrequency] = useState<Frequency>(DEFAULT_FREQUENCY);
+  const [minutes, setMinutes] = useState('');
   const [dueOn, setDueOn] = useState('');
   const [size, setSize] = useState<ObjectiveSize>('small');
   const [steps, setSteps] = useState<string[]>([]);
   const { busy, error, setError, save } = useSave();
+  const guard = useClashGuard(data);
   const today = useToday(data.plan?.timezone ?? deviceTimeZone());
   const first = `${CURRENT_YEAR}-01-01`;
   const min = today > first ? today : first;
@@ -42,12 +48,18 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
     if (!action.title) return setError('Escribe un nombre.');
     if (kind === 'habit') {
       if (frequencyProblem(frequency)) return setError(frequencyProblem(frequency));
-      void save((api) => api.createHabit(action, frequency), onClose);
+      const takes = parseMinutes(minutes);
+      if (takes === undefined) return setError(MINUTES_PROBLEM);
+      guard.check({ id: 'new', kind, title: action.title, frequency, minutes: takes }, () =>
+        save((api) => api.createHabit(action, frequency, takes), onClose),
+      );
     } else {
       if (!dueOn) return setError('Elige la fecha límite.');
       if (dueOn < min || dueOn > max) return setError(`La fecha debe ser de ${CURRENT_YEAR} y no haber pasado.`);
       const titles = steps.map((step) => step.trim()).filter(Boolean);
-      void save((api) => api.createObjective(action, dueOn, size, titles), onClose);
+      guard.check({ id: 'new', kind: 'objective', title: action.title, frequency: null, minutes: null }, () =>
+        save((api) => api.createObjective(action, dueOn, size, titles), onClose),
+      );
     }
   }
 
@@ -70,11 +82,17 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
 
   return (
     <Sheet title={kind === 'habit' ? 'Nuevo hábito' : 'Nuevo objetivo'} onClose={onClose}>
+      {guard.pending ? (
+        <ClashNotice data={data} guard={guard} busy={busy} onUseExisting={onClose} />
+      ) : (
       <form className="stack" onSubmit={submit} noValidate>
         <TextField label="Nombre" value={title} onChange={setTitle} maxLength={80} />
         <IconPicker value={icon} onChange={setIcon} />
         {kind === 'habit' ? (
-          <FrequencyFields value={frequency} onChange={setFrequency} />
+          <>
+            <FrequencyFields value={frequency} onChange={setFrequency} />
+            <MinutesField value={minutes} onChange={setMinutes} />
+          </>
         ) : (
           <>
             <ObjectiveFields dueOn={dueOn} onDueOn={setDueOn} min={min} max={max} size={size} onSize={setSize} />
@@ -99,6 +117,7 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
         <ErrorText>{error}</ErrorText>
         <SaveButton busy={busy}>Guardar</SaveButton>
       </form>
+      )}
     </Sheet>
   );
 }

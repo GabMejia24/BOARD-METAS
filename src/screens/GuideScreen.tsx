@@ -7,8 +7,9 @@ import { AREA_EXAMPLES, REWARD_EXAMPLES } from '@/plan/examples';
 import { ErrorText } from '@/plan/fields';
 import {
   actionsIn,
-  activeActions,
+  actionsOfMandala,
   activeAreas,
+  activeMandalas,
   firstIncompleteStep,
   freeAreaPositions,
   freeSquares,
@@ -19,9 +20,10 @@ import {
   sameFrequency,
   stepsOf,
 } from '@/plan/logic';
-import type { PlanApi } from '@/plan/api';
+import { clashesWith } from '@/plan/conflicts';
 import { PlanGate } from '@/plan/PlanGate';
 import { SheetHost } from '@/plan/SheetHost';
+import { createExample, type Example, EXAMPLE_DUE_ON, exampleDraft, examplesOf } from '@/plan/suggestions';
 import type { Action, Area, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import { useSheet } from '@/plan/useSheet';
@@ -173,16 +175,22 @@ function VisionStep({ data, go }: StepProps) {
 }
 
 function GoalStep({ data, go }: StepProps) {
-  const [goal, setGoal] = useState(data.plan?.centralGoal ?? '');
+  // The mandala being written about, even if another device changes which one is first.
+  const [opened] = useState(() => ({
+    mandalaId: data.plan ? activeMandalas(data)[0]?.id : undefined,
+    goal: data.plan?.centralGoal ?? '',
+  }));
+  const [goal, setGoal] = useState(opened.goal);
   const { busy, error, setError, save } = useSave();
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const text = goal.trim();
     if (!text) return setError('Escribe tu meta. Una frase basta.');
-    if (text === data.plan?.centralGoal) return go(3);
+    if (text === opened.goal) return go(3);
     void save(
       async (api) => {
+        if (opened.mandalaId) return api.updateMandala(opened.mandalaId, { goal: text });
         const id = data.plan?.id ?? (await api.startPlan(CURRENT_YEAR, deviceTimeZone()));
         await api.saveCentralGoal(id, text);
       },
@@ -203,12 +211,16 @@ function GoalStep({ data, go }: StepProps) {
   );
 }
 
+/** The guide works on the first mandala; a plan always has one. */
+const firstMandala = (data: PlanData) => activeMandalas(data)[0]!;
+
 function AreasStep({ data, sheets, go }: StepProps) {
   const { busy, error, setError, save } = useSave();
-  const areas = activeAreas(data);
+  const mandalaId = firstMandala(data).id;
+  const areas = activeAreas(data, mandalaId);
   const own = areas.filter((a) => !AREA_EXAMPLES.some((e) => sameName(e.name, a.name)));
   const choices = [...AREA_EXAMPLES, ...own];
-  const position = freeAreaPositions(data)[0];
+  const position = freeAreaPositions(data, mandalaId)[0];
 
   function toggle(name: string, icon: string) {
     const area = areas.find((a) => sameName(a.name, name));
@@ -218,7 +230,7 @@ function AreasStep({ data, sheets, go }: StepProps) {
     } else if (!position) {
       setError('Ya tienes 8 áreas. Quita una para añadir otra.');
     } else {
-      void save((api) => api.addArea(data.plan!.id, position, name, icon));
+      void save((api) => api.addArea(data.plan!.id, mandalaId, position, name, icon));
     }
   }
 
@@ -244,7 +256,7 @@ function AreasStep({ data, sheets, go }: StepProps) {
         {busy ? 'Guardando' : `Llevas ${plural(areas.length, 'área', 'áreas')} de 8.`}
       </p>
       {position && (
-        <button className="button secondary" type="button" onClick={() => sheets.show({ type: 'area', position })}>
+        <button className="button secondary" type="button" onClick={() => sheets.show({ type: 'area', mandalaId, position })}>
           Otra área
         </button>
       )}
@@ -260,8 +272,9 @@ function AreasStep({ data, sheets, go }: StepProps) {
 }
 
 function ActionsStep({ data, sheets, go }: StepProps) {
-  const areas = activeAreas(data);
-  const habits = activeActions(data).filter((a) => a.kind === 'habit').length;
+  const mandalaId = firstMandala(data).id;
+  const areas = activeAreas(data, mandalaId);
+  const habits = actionsOfMandala(data, mandalaId).filter((a) => a.kind === 'habit').length;
   // One save at a time across every area: two would ask for the same square.
   const saving = useSave();
 
@@ -280,7 +293,9 @@ function ActionsStep({ data, sheets, go }: StepProps) {
         step={4}
         go={go}
         busy={saving.busy}
-        onNext={() => (activeActions(data).length ? go(5) : saving.setError('Añade al menos una acción para seguir.'))}
+        onNext={() =>
+          actionsOfMandala(data, mandalaId).length ? go(5) : saving.setError('Añade al menos una acción para seguir.')
+        }
       />
     </div>
   );
@@ -300,14 +315,8 @@ function AreaActions({
   const actions = actionsIn(data, area);
   const square = freeSquares(data, area)[0];
   const example = AREA_EXAMPLES.find((e) => sameName(e.name, area.name));
-  const dueOn = `${CURRENT_YEAR}-12-31`;
   // Examples show as pressed chips; the list is for the rest.
-  const examples = example
-    ? [
-        ...example.habits.map((e) => ({ ...e, kind: 'habit' as const })),
-        ...example.objectives.map((e) => ({ ...e, kind: 'objective' as const })),
-      ]
-    : [];
+  const examples = example ? examplesOf(example) : [];
   const matches = (action: Action, title: string, kind: Action['kind']) =>
     action.kind === kind && sameName(action.title, title);
   const own = actions.filter((a) => !examples.some((e) => matches(a, e.title, e.kind)));
@@ -315,20 +324,18 @@ function AreaActions({
   /** Whether removing it would lose something typed or chosen after adding it. */
   function edited(action: Action) {
     if (hasHistory(data, action)) return true;
+    if (action.minutes !== null || data.links.some((l) => l.a === action.id || l.b === action.id)) return true;
     const original = examples.find((e) => matches(action, e.title, e.kind))!;
     if (action.icon !== original.icon) return true;
     if (original.kind === 'objective') {
-      return action.dueOn !== dueOn || action.size !== original.size || stepsOf(data.steps, action.id).length > 0;
+      return action.dueOn !== EXAMPLE_DUE_ON || action.size !== original.size || stepsOf(data.steps, action.id).length > 0;
     }
     const schedules = data.schedules.filter((s) => s.actionId === action.id);
     return schedules.length !== 1 || !sameFrequency(schedules[0]!.frequency, original.frequency);
   }
 
-  function chip(
-    { title, icon, kind }: (typeof examples)[number],
-    detail: string,
-    create: (api: PlanApi, at: number) => Promise<unknown>,
-  ) {
+  function chip(example: Example, detail: string) {
+    const { title, icon, kind } = example;
     const chosen = actions.find((a) => matches(a, title, kind));
     const on = chosen !== undefined;
     return (
@@ -343,7 +350,10 @@ function AreaActions({
           if (event.detail > 1) return;
           if (chosen && edited(chosen)) sheets.show({ type: 'remove', actionId: chosen.id });
           else if (chosen) void save((api) => api.deleteAction(chosen.id));
-          else if (square) void save((api) => create(api, square));
+          else if (!square) return;
+          else if (clashesWith(data, exampleDraft(example)).length > 0) {
+            sheets.show({ type: 'suggestion', areaId: area.id, kind, title });
+          } else void save((api) => createExample(api, area.id, square, example));
         }}
       >
         <Icon name={iconName(icon)} />
@@ -384,14 +394,7 @@ function AreaActions({
       )}
       {example && (
         <div className="chips">
-          {examples.map((e) =>
-            chip(e, e.kind === 'habit' ? frequencyWords(e.frequency) : 'Objetivo', (api, position) => {
-              const action = { areaId: area.id, position, title: e.title, icon: e.icon };
-              return e.kind === 'habit'
-                ? api.createHabit(action, e.frequency)
-                : api.createObjective(action, dueOn, e.size, []);
-            }),
-          )}
+          {examples.map((e) => chip(e, e.kind === 'habit' ? frequencyWords(e.frequency) : 'Objetivo'))}
         </div>
       )}
       {square ? (
@@ -477,10 +480,13 @@ function ActivateStep({ data, go }: StepProps) {
   const { busy, error, save } = useSave();
   const plan = data.plan!;
 
-  const actions = activeActions(data);
+  // Activating covers the whole year, so this counts every mandala.
+  const mandalas = activeMandalas(data);
+  const actions = mandalas.flatMap((m) => actionsOfMandala(data, m.id));
   const habits = actions.filter((a) => a.kind === 'habit').length;
+  const areaCount = mandalas.reduce((sum, m) => sum + activeAreas(data, m.id).length, 0);
   const missing = [
-    !plan.centralGoal.trim() && { step: 2, text: 'Escribir tu meta central' },
+    !mandalas.some((m) => m.goal.trim()) && { step: 2, text: 'Escribir tu meta central' },
     actions.length === 0 && { step: 4, text: 'Añadir al menos una acción' },
     data.rewards.length === 0 && { step: 5, text: 'Crear al menos un premio' },
   ].filter((item) => !!item);
@@ -496,7 +502,7 @@ function ActivateStep({ data, go }: StepProps) {
           <b>{plan.centralGoal || 'Sin meta todavía'}</b>
         </p>
         <p className="muted">
-          {plural(activeAreas(data).length, 'área', 'áreas')} · {plural(habits, 'hábito', 'hábitos')} ·{' '}
+          {plural(areaCount, 'área', 'áreas')} · {plural(habits, 'hábito', 'hábitos')} ·{' '}
           {plural(actions.length - habits, 'objetivo', 'objetivos')} · {plural(data.rewards.length, 'premio', 'premios')}
         </p>
       </div>

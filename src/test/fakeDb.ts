@@ -13,7 +13,7 @@ type Reply = { data: unknown; error: DbError | null };
 type Verb = 'select' | 'insert' | 'update' | 'delete' | 'upsert' | 'rpc';
 
 const TABLES = [
-  'vision', 'year_plans', 'areas', 'actions', 'habit_schedules', 'habit_logs', 'objective_steps', 'rewards',
+  'vision', 'year_plans', 'mandalas', 'action_links', 'areas', 'actions', 'habit_schedules', 'habit_logs', 'objective_steps', 'rewards',
 ] as const;
 type Table = (typeof TABLES)[number];
 
@@ -63,8 +63,9 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
 
   const defaults: Partial<Record<Table, Row>> = {
     year_plans: { status: 'preparation', central_goal: '', timezone: null, starts_on: null },
+    mandalas: { archived_at: null, goal: '' },
     areas: { archived_at: null },
-    actions: { due_on: null, size: null, completed_on: null, archived_at: null },
+    actions: { due_on: null, size: null, completed_on: null, minutes: null, archived_at: null },
     objective_steps: { done: false },
     rewards: { archived_at: null },
   };
@@ -91,13 +92,15 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       }
       writes.push({ verb, target: table, payload });
       if (verb === 'insert') {
-        if (
-          table === 'areas' &&
-          rows.some((r) => r.position === payload.position && r.plan_id === payload.plan_id && !r.archived_at)
-        ) {
-          return raise('duplicate_position');
+        const extra: Row = {};
+        if (table === 'areas') {
+          // An older app does not say which mandala.
+          const mandalaId = payload.mandala_id ?? mandalasOf(payload.plan_id)[0]?.id;
+          if (find('mandalas', mandalaId).archived_at) return raise('mandala_archived');
+          if (areaIn(mandalaId, payload.position)) return raise('duplicate_position');
+          extra.mandala_id = mandalaId;
         }
-        const row = { id: id(), ...defaults[table], ...payload };
+        const row = { id: id(), ...defaults[table], ...payload, ...extra };
         rows.push(row);
         return pick([row]);
       }
@@ -108,7 +111,22 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
         return pick([row]);
       }
       const found = rows.filter(matches);
-      if (verb === 'update') found.forEach((row) => Object.assign(row, payload));
+      if (verb === 'update') {
+        if (table === 'mandalas' && found.some((m) => m.archived_at)) return raise('mandala_archived');
+        found.forEach((row) => Object.assign(row, payload));
+        // The year's goal and the goal of its first mandala are one and the same.
+        if (table === 'year_plans' && 'central_goal' in payload) {
+          for (const plan of found) {
+            const first = mandalasOf(plan.id)[0];
+            if (first) first.goal = payload.central_goal;
+          }
+        }
+        if (table === 'mandalas' && 'goal' in payload) {
+          for (const mandala of found) {
+            if (mandalasOf(mandala.plan_id)[0] === mandala) find('year_plans', mandala.plan_id).central_goal = payload.goal;
+          }
+        }
+      }
       else tables[table] = rows.filter((row) => !found.includes(row));
       return pick(found);
     }
@@ -157,6 +175,28 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
   }
 
   const find = (table: Table, rowId: unknown) => tables[table].find((r) => r.id === rowId) ?? raise('not_found');
+  /** Active mandalas of a plan, first place first. */
+  const mandalasOf = (planId: unknown) =>
+    tables.mandalas
+      .filter((m) => m.plan_id === planId && !m.archived_at)
+      .sort((a, b) => Number(a.position) - Number(b.position));
+  const areaIn = (mandalaId: unknown, position: unknown) =>
+    tables.areas.find((a) => a.mandala_id === mandalaId && a.position === position && !a.archived_at);
+  const freeMandalaPlace = (planId: unknown) =>
+    [1, 2, 3, 4].find((p) => mandalasOf(planId).every((m) => m.position !== p)) ?? raise('mandala_limit');
+  function activeMandala(mandalaId: unknown, planId: unknown) {
+    const mandala = find('mandalas', mandalaId);
+    if (mandala.plan_id !== planId) raise('not_found');
+    if (mandala.archived_at) raise('mandala_archived');
+    return mandala;
+  }
+  function syncGoal(planId: unknown) {
+    const first = mandalasOf(planId)[0];
+    if (first) find('year_plans', planId).central_goal = first.goal;
+  }
+  const unlink = (actionId: unknown) => {
+    tables.action_links = tables.action_links.filter((l) => l.action_a !== actionId && l.action_b !== actionId);
+  };
   const taken = (areaId: unknown, position: unknown) =>
     tables.actions.find((a) => a.area_id === areaId && a.position === position && !a.archived_at);
 
@@ -273,6 +313,10 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
         progress: own.some((x) => x.area_id === a.id && !x.archived_at) ? 0 : null,
         complete: false,
       }));
+    const mandalas = mandalasOf(plan.id).map((m) => {
+      const own = areas.filter((a) => find('areas', a.area_id).mandala_id === m.id && a.progress !== null);
+      return { mandala_id: m.id as string, progress: own.length ? 0 : null, complete: false };
+    });
     const result: FakeProgress = {
       today,
       open_dates: openDates,
@@ -280,6 +324,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       habits,
       objectives,
       areas,
+      mandalas,
       center: areas.length ? 0 : null,
     };
     settings.adjust?.(result);
@@ -324,6 +369,14 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       if (existing) return existing.id;
       const row = { id: id(), ...defaults.year_plans, year: args.p_year };
       tables.year_plans.push(row);
+      tables.mandalas.push({
+        id: id(),
+        ...defaults.mandalas,
+        plan_id: row.id,
+        position: 1,
+        name: 'Mi meta',
+        icon: 'estrella',
+      });
       return row.id;
     },
     activate_year(args) {
@@ -333,7 +386,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       return starts;
     },
     create_habit(args) {
-      const action = addAction(args, { kind: 'habit', starts_on: '2027-01-01' });
+      const action = addAction(args, { kind: 'habit', starts_on: '2027-01-01', minutes: args.p_minutes ?? null });
       tables.habit_schedules.push(schedule(action, args, '2027-01-01'));
       return action.id;
     },
@@ -374,12 +427,70 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       if (other) Object.assign(other, { area_id: action.area_id, position: action.position });
       Object.assign(action, { area_id: args.p_area, position: args.p_position });
     },
-    move_area(args) {
+    create_mandala(args) {
+      const position = freeMandalaPlace(args.p_plan);
+      const row = {
+        id: id(),
+        ...defaults.mandalas,
+        plan_id: args.p_plan,
+        position,
+        name: args.p_name,
+        icon: args.p_icon,
+        goal: args.p_goal,
+      };
+      tables.mandalas.push(row);
+      return row.id;
+    },
+    remove_mandala(args) {
+      const mandala = find('mandalas', args.p_mandala);
+      if (mandala.archived_at) raise('mandala_archived');
+      if (mandalasOf(mandala.plan_id).length === 1) raise('last_mandala');
+      const own = tables.areas.filter((a) => a.mandala_id === mandala.id);
+      if (!own.length) {
+        tables.mandalas = tables.mandalas.filter((m) => m !== mandala);
+        syncGoal(mandala.plan_id);
+        return 'deleted';
+      }
+      const at = moment();
+      for (const area of own.filter((a) => !a.archived_at)) {
+        for (const action of tables.actions) if (action.area_id === area.id) action.archived_at ??= at;
+        area.archived_at = at;
+      }
+      mandala.archived_at = at;
+      syncGoal(mandala.plan_id);
+      return 'archived';
+    },
+    restore_mandala(args) {
+      const mandala = find('mandalas', args.p_mandala);
+      if (!mandala.archived_at) raise('mandala_not_archived');
+      const position = freeMandalaPlace(mandala.plan_id);
+      for (const area of tables.areas) {
+        if (area.mandala_id !== mandala.id) continue;
+        for (const action of tables.actions) {
+          if (action.area_id === area.id && action.archived_at === mandala.archived_at) action.archived_at = null;
+        }
+        if (area.archived_at === mandala.archived_at) area.archived_at = null;
+      }
+      Object.assign(mandala, { position, archived_at: null });
+      syncGoal(mandala.plan_id);
+    },
+    move_area_to(args) {
       const area = find('areas', args.p_area);
-      const other = tables.areas.find((a) => a.position === args.p_position && !a.archived_at);
+      if (area.archived_at) raise('area_archived');
+      activeMandala(args.p_mandala, area.plan_id);
+      if (area.mandala_id === args.p_mandala && area.position === args.p_position) return;
+      const other = areaIn(args.p_mandala, args.p_position);
       if ((other?.id ?? null) !== args.p_expected) raise('place_changed');
-      if (other) other.position = area.position;
-      area.position = args.p_position;
+      if (other) Object.assign(other, { mandala_id: area.mandala_id, position: area.position });
+      Object.assign(area, { mandala_id: args.p_mandala, position: args.p_position });
+    },
+    set_action_link(args) {
+      const [a, b] = [args.p_a as string, args.p_b as string].sort();
+      const plan = planOf(a);
+      tables.action_links = tables.action_links.filter((l) => l.action_a !== a || l.action_b !== b);
+      if (args.p_kind) {
+        tables.action_links.push({ plan_id: plan.id, action_a: a, action_b: b, kind: args.p_kind });
+      }
     },
     reorder_steps(args) {
       (args.p_steps as string[]).forEach((stepId, i) => {
@@ -399,6 +510,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     delete_unused_action(args) {
       const action = find('actions', args.p_action);
       tables.actions = tables.actions.filter((a) => a !== action);
+      unlink(action.id);
       tables.habit_schedules = tables.habit_schedules.filter((s) => s.action_id !== action.id);
       tables.objective_steps = tables.objective_steps.filter((s) => s.action_id !== action.id);
     },
@@ -414,14 +526,15 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       area.archived_at = at;
       return 'archived';
     },
-    restore_area(args) {
+    restore_area_to(args) {
       const area = find('areas', args.p_area);
       if (!area.archived_at) raise('area_not_archived');
-      if (tables.areas.some((a) => a.position === args.p_position && !a.archived_at)) raise('square_taken');
+      activeMandala(args.p_mandala, area.plan_id);
+      if (areaIn(args.p_mandala, args.p_position)) raise('square_taken');
       for (const action of tables.actions) {
         if (action.area_id === area.id && action.archived_at === area.archived_at) action.archived_at = null;
       }
-      Object.assign(area, { position: args.p_position, archived_at: null });
+      Object.assign(area, { mandala_id: args.p_mandala, position: args.p_position, archived_at: null });
     },
   };
 
@@ -490,13 +603,15 @@ export type FakeProgress = {
   }[];
   objectives: { action_id: string; archived: boolean; has_history: boolean; progress: number; points: number | null }[];
   areas: { area_id: string; progress: number | null; complete: boolean }[];
+  mandalas: { mandala_id: string; progress: number | null; complete: boolean }[];
   center: number | null;
 };
 
-/** A plan with two areas, a daily habit and an objective with steps. */
+/** A plan with one mandala, two areas, a daily habit and an objective with steps. */
 export function seedPlan(plan: Row = {}): Partial<Record<Table, Row[]>> {
   const base = { plan_id: 'plan' };
-  const action = { ...base, completed_on: null, archived_at: null, due_on: null, size: null };
+  const action = { ...base, completed_on: null, archived_at: null, due_on: null, size: null, minutes: null };
+  const goal = String(plan.central_goal ?? 'Estar en forma');
   return {
     vision: [{ body: 'Vivir con calma' }],
     year_plans: [
@@ -504,15 +619,26 @@ export function seedPlan(plan: Row = {}): Partial<Record<Table, Row[]>> {
         id: 'plan',
         year: 2027,
         status: 'preparation',
-        central_goal: 'Estar en forma',
+        central_goal: goal,
         timezone: null,
         starts_on: null,
         ...plan,
       },
     ],
+    mandalas: [
+      {
+        ...base,
+        id: 'meta',
+        position: 1,
+        name: goal.trim().slice(0, 40) || 'Mi meta',
+        icon: 'estrella',
+        goal,
+        archived_at: null,
+      },
+    ],
     areas: [
-      { ...base, id: 'salud', position: 1, name: 'Salud', icon: 'cruz', archived_at: null },
-      { ...base, id: 'hogar', position: 2, name: 'Hogar', icon: 'casa', archived_at: null },
+      { ...base, mandala_id: 'meta', id: 'salud', position: 1, name: 'Salud', icon: 'cruz', archived_at: null },
+      { ...base, mandala_id: 'meta', id: 'hogar', position: 2, name: 'Hogar', icon: 'casa', archived_at: null },
     ],
     actions: [
       { ...action, id: 'run', area_id: 'salud', position: 1, kind: 'habit', title: 'Correr', icon: 'zapatilla', starts_on: '2027-01-01' },

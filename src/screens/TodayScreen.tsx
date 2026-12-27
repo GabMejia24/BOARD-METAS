@@ -5,12 +5,13 @@ import { addDays, daysBetween, deviceTimeZone, formatDay, formatWeekday, mondayO
 import { GuideInvite } from '@/plan/GuideInvite';
 import {
   activeActions,
-  activeAreas,
+  activeMandalas,
   capitalize,
   formatNumber,
   frequencyState,
   frequencyWords,
   habitProgress,
+  mandalaOf,
   plural,
   streakWords,
 } from '@/plan/logic';
@@ -23,6 +24,12 @@ import { Screen } from '@/screens/Screen';
 import { iconName } from '@/ui/iconName';
 import { useCountUp } from '@/ui/motion';
 import { Seal } from '@/ui/Seal';
+
+/** With more than one mandala, each thing says which is its own. */
+const mandalaName = (data: PlanData, action: Action) =>
+  activeMandalas(data).length > 1 ? (mandalaOf(data, action)?.name ?? '') : '';
+
+const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ');
 
 /** How far ahead an objective shows up. */
 const SOON_DAYS = 14;
@@ -119,7 +126,7 @@ function NotStarted({ data, startsOn }: { data: PlanData; startsOn: string }) {
                   <Seal icon={iconName(habit.icon)} stamped={false} />
                   <span className="what">
                     <span className="name">{habit.title}</span>
-                    {current && <small>{frequencyWords(current.frequency)}</small>}
+                    {current && <small>{joined(mandalaName(data, habit), frequencyWords(current.frequency))}</small>}
                   </span>
                 </li>
               );
@@ -144,6 +151,11 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
   const { today, openDates } = progress;
   const [picked, setPicked] = useState<string | null>(null);
   const date = picked && openDates.includes(picked) ? picked : openDates[0]!;
+  const [filter, setFilter] = useState('');
+  const mandalas = activeMandalas(data);
+  // An archived choice falls back to showing everything.
+  const only = mandalas.length > 1 && mandalas.some((m) => m.id === filter) ? filter : '';
+  const chosen = (action: Action) => !only || mandalaOf(data, action)?.id === only;
   // Only what was just tapped is stamped with movement.
   const [tapped, setTapped] = useState<ReadonlySet<string>>(new Set());
 
@@ -157,8 +169,14 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
     setTapped(new Set());
   }
 
-  const due: Row[] = [];
-  const weekly: Row[] = [];
+  function pickMandala(next: string) {
+    setSwitched(true);
+    setFilter(next);
+    setTapped(new Set());
+  }
+
+  const allDue: Row[] = [];
+  const allWeekly: Row[] = [];
   const actions = activeActions(data);
   for (const action of actions) {
     if (action.kind !== 'habit') continue;
@@ -167,12 +185,15 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
     if (!habit || !day?.available) continue;
     const mode = frequencyState(data.schedules, action.id, date).current?.frequency.mode;
     const row = { action, progress: habit, day, marked: marks[markKey(action.id, date)] ?? day.marked };
-    if (mode === 'times') weekly.push(row);
-    else if (day.due) due.push(row);
+    if (mode === 'times') allWeekly.push(row);
+    else if (day.due) allDue.push(row);
   }
+  const due = allDue.filter((row) => chosen(row.action));
+  const weekly = allWeekly.filter((row) => chosen(row.action));
 
   const objectives = actions
     .filter((a) => a.kind === 'objective' && !a.completedOn && a.dueOn && daysBetween(today, a.dueOn) <= SOON_DAYS)
+    .filter(chosen)
     .sort((a, b) => a.dueOn!.localeCompare(b.dueOn!));
 
   const toggle = (row: Row) => {
@@ -201,7 +222,7 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
 
   const dueNote = (row: Row) => {
     const area = data.areas.find((a) => a.id === row.action.areaId)?.name ?? '';
-    return streak(row) || area;
+    return joined(mandalaName(data, row.action), streak(row) || area);
   };
 
   const weeklyNote = (row: Row) => {
@@ -212,10 +233,11 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
         : done >= expected
           ? 'Semana cumplida · ya no suma más puntos'
           : `${done} de ${expected} · ${daysLeft === 1 ? 'queda 1 día' : `quedan ${daysLeft} días`}`;
-    return [week, streak(row)].filter(Boolean).join(' · ');
+    return joined(mandalaName(data, row.action), week, streak(row));
   };
 
-  const complete = due.length > 0 && due.every((row) => row.marked);
+  // The day is complete only when every mandala is, whatever is being shown.
+  const complete = allDue.length > 0 && allDue.every((row) => row.marked);
   const yesterday = addDays(today, -1);
   const weeksBack = daysBetween(mondayOf(date), mondayOf(today)) / 7;
   const hasHabits = actions.some((a) => a.kind === 'habit');
@@ -249,8 +271,18 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
         )
       )}
 
+      {mandalas.length > 1 && (
+        <div className="filter" role="group" aria-label="Mandala que ves">
+          {[{ id: '', name: 'Todos' }, ...mandalas].map((mandala) => (
+            <button key={mandala.id} type="button" aria-pressed={mandala.id === only} onClick={() => pickMandala(mandala.id)}>
+              {mandala.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       {due.length > 0 && (
-        <div key={`due-${picked}`} className={fading}>
+        <div key={`due-${picked}-${only}`} className={fading}>
           <h2 className="group">{date === today ? 'Toca hoy' : date === yesterday ? 'Tocaba ayer' : 'Tocaba ese día'}</h2>
           {habitRows(due, dueNote)}
         </div>
@@ -259,7 +291,7 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
         {complete ? 'Día completo. Bien hecho.' : ''}
       </p>
       {weekly.length > 0 && (
-        <div key={`week-${picked}`} className={fading}>
+        <div key={`week-${picked}-${only}`} className={fading}>
           <h2 className="group">{weeksBack === 0 ? 'Esta semana' : weeksBack === 1 ? 'La semana pasada' : 'Esa semana'}</h2>
           {habitRows(weekly, weeklyNote)}
         </div>
@@ -269,18 +301,20 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
           <p>
             {!hasHabits
               ? 'Todavía no tienes hábitos.'
-              : date === today
-                ? 'Hoy no te toca nada.'
-                : 'Ese día no tocaba nada.'}
+              : only
+                ? 'En este mandala no toca nada.'
+                : date === today
+                  ? 'Hoy no te toca nada.'
+                  : 'Ese día no tocaba nada.'}
           </p>
-          <Link className="link as-link" to="/mandala">
+          <Link className="link as-link" to={only ? `/mandala?m=${only}` : '/mandala'}>
             Ir al mandala
           </Link>
         </div>
       )}
 
-      {objectives.length > 0 && <Objectives objectives={objectives} today={today} show={show} />}
-      <Paused data={data} />
+      {objectives.length > 0 && <Objectives data={data} objectives={objectives} today={today} show={show} />}
+      <Paused data={data} chosen={chosen} />
     </>
   );
 }
@@ -303,7 +337,17 @@ function dueWords(dueOn: string, today: string) {
   return `Para el ${formatDay(dueOn)}, en ${plural(left, 'día', 'días')}`;
 }
 
-function Objectives({ objectives, today, show }: { objectives: Action[]; today: string; show: Show }) {
+function Objectives({
+  data,
+  objectives,
+  today,
+  show,
+}: {
+  data: PlanData;
+  objectives: Action[];
+  today: string;
+  show: Show;
+}) {
   return (
     <>
       <h2 className="group">Objetivos</h2>
@@ -312,7 +356,7 @@ function Objectives({ objectives, today, show }: { objectives: Action[]; today: 
           <li key={objective.id}>
             <span className="what">
               <span className="name">{objective.title}</span>
-              <small>{dueWords(objective.dueOn!, today)}</small>
+              <small>{joined(mandalaName(data, objective), dueWords(objective.dueOn!, today))}</small>
             </span>
             <button
               className="button secondary"
@@ -329,11 +373,11 @@ function Objectives({ objectives, today, show }: { objectives: Action[]; today: 
   );
 }
 
-function Paused({ data }: { data: PlanData }) {
+function Paused({ data, chosen }: { data: PlanData; chosen: (action: Action) => boolean }) {
   const { today } = data.progress!;
-  const paused = activeActions(data).flatMap((action) => {
+  const paused = activeActions(data).filter(chosen).flatMap((action) => {
     const pause = habitProgress(data, action.id)?.pause;
-    const area = activeAreas(data).find((a) => a.id === action.areaId);
+    const area = data.areas.find((a) => a.id === action.areaId && !a.archived);
     return pause && area ? [{ action, pause, area }] : [];
   });
 
@@ -346,9 +390,15 @@ function Paused({ data }: { data: PlanData }) {
           : ` desde el ${formatDay(pause.startsOn)}`;
     const until = pause.endsOn === `${CURRENT_YEAR}-12-31` ? '' : `, hasta el ${formatDay(pause.endsOn)}`;
     return (
-      <Link key={action.id} className="paused" to={`/mandala/${area.position}`} state={{ select: action.id }}>
+      <Link
+        key={action.id}
+        className="paused"
+        to={`/mandala/${area.position}?m=${area.mandalaId}`}
+        state={{ select: action.id }}
+      >
         En pausa{from}: {action.title}
         {until}
+        {mandalaName(data, action) && ` · ${mandalaName(data, action)}`}
       </Link>
     );
   });

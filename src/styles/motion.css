@@ -23,7 +23,9 @@
 
 .detail,
 .day-list.switched,
-.day-done.shown {
+.day-done.shown,
+.mandala-view.switched,
+.clash-notice {
   animation: appear var(--motion-slow) var(--ease) backwards;
 }
 
@@ -169,6 +171,7 @@
 button,
 .block-link,
 .pill,
+.selector a,
 .settings,
 .paused,
 .as-link {
@@ -180,6 +183,7 @@ button,
 button:not(:disabled):active,
 .block-link:active,
 .pill:active,
+.selector a:active,
 .settings:active,
 .as-link:active {
   transform: scale(0.96);
