@@ -62,6 +62,15 @@ export const accountKeys = {
   lit: (userId: string) => `mis-planes:lit:${userId}:`,
 };
 
+/**
+ * Removes the readings of every account but this one, for a session that ended without signing
+ * out. The marks to send stay: they are only sent, and only seen, by their own account.
+ */
+export function keepOnlyPlanOf(userId?: string) {
+  const own = userId && accountKeys.plan(userId);
+  for (const key of deviceStore.keys(accountKeys.plan(''))) if (key !== own) deviceStore.remove(key);
+}
+
 export function clearAccount(userId: string) {
   deviceStore.remove(accountKeys.plan(userId));
   deviceStore.remove(accountKeys.snooze(userId));

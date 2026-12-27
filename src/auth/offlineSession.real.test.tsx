@@ -148,6 +148,24 @@ describe('opening without a connection with the access expired', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
+  it('forgets the reading, but not the marks to send, when the session ends without signing out', async () => {
+    await usedAndClosed();
+    const plan = 'mis-planes:plan:user-a';
+    const mark = 'mis-planes:mark:user-a:op-1';
+    expect(localStorage.getItem(plan)).not.toBeNull();
+    localStorage.setItem(
+      mark,
+      JSON.stringify({ op: 'op-1', actionId: 'h', date: '2027-01-02', marked: true, at: Date.now(), after: null, title: 'Leer', status: 'pending' }),
+    );
+    network.refreshRejected = true;
+    setOnline(true);
+    open();
+    await pass(60_000);
+    expect(screen.getByRole('button', { name: 'Entrar' })).toBeInTheDocument();
+    expect(localStorage.getItem(plan)).toBeNull();
+    expect(localStorage.getItem(mark)).not.toBeNull();
+  });
+
   it('does not bring back a session that was signed out', async () => {
     await usedAndClosed();
     setOnline(false);

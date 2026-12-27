@@ -2,7 +2,7 @@ import type { AuthChangeEvent, Session, SupabaseClient } from '@supabase/supabas
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIRM_EMAIL, isOffline, newPasswordMessage, NOT_CHANGED, OFFLINE, RESET_SENT, signInMessage, signUpMessage } from '@/auth/messages';
 import type { SessionGuard } from '@/auth/sessionGuard';
-import { clearAccount } from '@/offline/deviceStore';
+import { clearAccount, keepOnlyPlanOf } from '@/offline/deviceStore';
 import { forgetDevice, noteAccount } from '@/push/device';
 import { appUrl } from '@/lib/appUrl';
 
@@ -123,6 +123,7 @@ export function AuthProvider({ client, recoveryLink = false, failedLink = false,
           return;
         }
         noteAccount(session?.user.id);
+        keepOnlyPlanOf(session?.user.id);
         const before = stateRef.current;
         const takenOver = before.status === 'recovering' && session !== null && session.user.id !== before.userId;
         if (takenOver && event !== 'PASSWORD_RECOVERY') setAccountChanged(true);
