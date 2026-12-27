@@ -41,6 +41,10 @@ export function createFakeAuth(initial: Session | null = null, db = createFakeDb
 
   const updatePassword = vi.fn(async (_: Session, __: string) => ({ error: null as unknown }));
 
-  const client = { auth: auth as unknown as AuthClient, updatePassword, ...db.client };
-  return { auth, emit, updatePassword, db, client };
+  const removeDevice = vi.fn(async (_: string, endpoint: string) => {
+    const { error } = await db.client.rpc('remove_device', { p_endpoint: endpoint });
+    return { error: error as unknown };
+  });
+  const client = { auth: auth as unknown as AuthClient, updatePassword, removeDevice, ...db.client };
+  return { auth, emit, updatePassword, removeDevice, db, client };
 }

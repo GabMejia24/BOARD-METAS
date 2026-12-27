@@ -9,6 +9,7 @@ import { authStorageKey } from '@/auth/storageKey';
 import type { Config } from '@/lib/config';
 import type { DataClient } from '@/plan/api';
 import { PlanProvider } from '@/plan/PlanProvider';
+import { ReminderLinks } from '@/push/ReminderLinks';
 import { GuideScreen } from '@/screens/GuideScreen';
 import { MandalaScreen } from '@/screens/MandalaScreen';
 import { ReviewScreen } from '@/screens/ReviewScreen';
@@ -64,6 +65,7 @@ function Screens({ client, allowSignup }: { client: DataClient; allowSignup: boo
   // Keyed by account, so nothing of one person's plan reaches the next.
   return (
     <PlanProvider key={userId} client={client}>
+      <ReminderLinks />
       <Routes>
         <Route element={<Shell />}>
           <Route path="/" element={<TodayScreen />} />

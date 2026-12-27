@@ -8,6 +8,10 @@ import {
   MINUTES_PROBLEM,
   ObjectiveFields,
   parseMinutes,
+  HABIT_TIMES,
+  REMINDER_PROBLEM,
+  ReminderTimeField,
+  timeInRange,
   SaveButton,
   TextField,
   useSuggestedIcon,
@@ -27,7 +31,9 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
     dueOn: action.dueOn ?? '',
     size: action.size ?? 'small',
     minutes: action.minutes === null ? '' : String(action.minutes),
+    reminder: action.reminderTime ?? '',
   }));
+  const [reminder, setReminder] = useState(opened.reminder);
   const [minutes, setMinutes] = useState(opened.minutes);
   const [title, setTitle] = useState(opened.title);
   const [icon, setIcon] = useSuggestedIcon(title, 'estrella', opened.icon);
@@ -50,12 +56,17 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
     if (renamed.some((step) => !names[step.id]!.value.trim())) return setError('Cada paso necesita un nombre.');
     const takes = objective ? null : parseMinutes(minutes);
     if (takes === undefined) return setError(MINUTES_PROBLEM);
+    // A time saved by other means is left alone unless it is changed here.
+    if (reminder !== opened.reminder && reminder && !timeInRange(reminder, HABIT_TIMES)) {
+      return setError(REMINDER_PROBLEM);
+    }
     const changes = {
       ...(title !== opened.title && { title: title.trim() }),
       ...(icon !== opened.icon && { icon }),
       ...(objective && dueOn !== opened.dueOn && { dueOn }),
       ...(objective && size !== opened.size && { size }),
       ...(!objective && minutes !== opened.minutes && { minutes: takes }),
+      ...(!objective && reminder !== opened.reminder && { reminderTime: reminder || null }),
     };
     // A step typed but not yet added is part of what is being saved.
     const pending = objective && !locked ? added.trim() : '';
@@ -103,6 +114,7 @@ export function EditActionSheet({ data, action, onClose }: { data: PlanData; act
         <TextField label="Nombre" value={title} onChange={setTitle} maxLength={80} />
         <IconPicker value={icon} onChange={setIcon} />
         {!objective && <MinutesField value={minutes} onChange={setMinutes} />}
+        {!objective && <ReminderTimeField value={reminder} onChange={setReminder} />}
         {objective && (
           <>
             <ObjectiveFields

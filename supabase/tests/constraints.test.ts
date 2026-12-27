@@ -144,7 +144,9 @@ describe('years do not mix', () => {
     const { rows } = await db.query(
       `select conname from pg_constraint
         where connamespace = 'public'::regnamespace and contype = 'f'
-          and confrelid <> 'auth.users'::regclass and (confdeltype <> 'a' or confupdtype <> 'a')`,
+          and confrelid <> 'auth.users'::regclass and (confdeltype <> 'a' or confupdtype <> 'a')
+          -- What was claimed for a device goes with it: not a table of the year.
+          and conname <> 'reminder_log_device_id_fkey'`,
     );
     expect(rows).toEqual([]);
   });

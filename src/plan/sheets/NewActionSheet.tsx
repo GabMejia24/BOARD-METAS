@@ -11,6 +11,10 @@ import {
   MINUTES_PROBLEM,
   ObjectiveFields,
   parseMinutes,
+  HABIT_TIMES,
+  REMINDER_PROBLEM,
+  ReminderTimeField,
+  timeInRange,
   SaveButton,
   TextField,
   useSuggestedIcon,
@@ -30,6 +34,7 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
   const [icon, setIcon] = useSuggestedIcon(title, iconName(area?.icon ?? ''));
   const [frequency, setFrequency] = useState<Frequency>(DEFAULT_FREQUENCY);
   const [minutes, setMinutes] = useState('');
+  const [reminder, setReminder] = useState('');
   const [dueOn, setDueOn] = useState('');
   const [size, setSize] = useState<ObjectiveSize>('small');
   const [steps, setSteps] = useState<string[]>([]);
@@ -50,8 +55,9 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
       if (frequencyProblem(frequency)) return setError(frequencyProblem(frequency));
       const takes = parseMinutes(minutes);
       if (takes === undefined) return setError(MINUTES_PROBLEM);
+      if (reminder && !timeInRange(reminder, HABIT_TIMES)) return setError(REMINDER_PROBLEM);
       guard.check({ id: 'new', kind, title: action.title, frequency, minutes: takes }, () =>
-        save((api) => api.createHabit(action, frequency, takes), onClose),
+        save((api) => api.createHabit(action, frequency, takes, reminder || null), onClose),
       );
     } else {
       if (!dueOn) return setError('Elige la fecha límite.');
@@ -92,6 +98,7 @@ export function NewActionSheet({ data, areaId, position, onClose }: Props) {
           <>
             <FrequencyFields value={frequency} onChange={setFrequency} />
             <MinutesField value={minutes} onChange={setMinutes} />
+            <ReminderTimeField value={reminder} onChange={setReminder} />
           </>
         ) : (
           <>

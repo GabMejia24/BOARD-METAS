@@ -31,9 +31,9 @@ export function useDb<T>(seed: (db: PGlite) => Promise<T>): () => { db: PGlite; 
 
 /**
  * A signed-in user id, the authenticated role without a session, the anonymous
- * role, or the unrestricted superuser.
+ * role, the server with the secret key, or the unrestricted superuser.
  */
-export type Actor = { user: string } | 'no_session' | 'anon' | 'auth_admin' | 'superuser';
+export type Actor = { user: string } | 'no_session' | 'anon' | 'auth_admin' | 'service_role' | 'superuser';
 
 async function become(db: PGlite, actor: Actor): Promise<void> {
   if (actor === 'superuser') return;
@@ -99,6 +99,10 @@ export async function publicTables(db: PGlite): Promise<string[]> {
   );
   return result.rows.map((row) => row.name);
 }
+
+/** The tables with rows of an account: all but the sending key of the server. */
+export const accountTables = async (db: PGlite) =>
+  (await publicTables(db)).filter((table) => table !== 'push_config');
 
 export interface Year {
   plan: string;
@@ -168,6 +172,13 @@ export async function seedYear(db: PGlite, user: string, year: number): Promise<
   return { plan, area, habit, objective, reward };
 }
 
+/** A registration that passes the checks; any suffix gives another device. */
+export const device = (name: string) => ({
+  endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+  p256dh: `B${'a'.repeat(86)}`,
+  auth: 'b'.repeat(22),
+});
+
 /** Two accounts, each with a row in every table. */
 export async function seedAccounts(db: PGlite): Promise<{ a: Year; b: Year }> {
   const years: Year[] = [];
@@ -179,8 +190,18 @@ export async function seedAccounts(db: PGlite): Promise<{ a: Year; b: Year }> {
     // Here and not in seedYear, which also seeds databases older than this table.
     const [action_a, action_b] = [year.habit, year.objective].sort();
     await insert(db, 'action_links', { user_id: user, plan_id: year.plan, action_a, action_b, kind: 'ok' });
+    const id = await insert(db, 'push_devices', { user_id: user, ...device(user) });
+    await insert(db, 'reminder_settings', { user_id: user });
+    await insert(db, 'reminder_log', {
+      user_id: user,
+      device_id: id,
+      local_date: '2027-01-02',
+      kind: 'habit',
+      ref: year.habit,
+    });
     years.push(year);
   }
+  await db.query("insert into public.push_config (public_key, private_key) values ('publica', 'privada')");
   const [a, b] = years;
   if (!a || !b) throw new Error('seed failed');
   return { a, b };

@@ -43,6 +43,8 @@ const MESSAGES: Record<string, string> = {
   last_mandala: 'Es tu único mandala, así que no se puede archivar.',
   mandala_archived: 'Ese mandala está archivado. Elige otro.',
   mandala_not_archived: 'Ese mandala ya está activo. No hace falta recuperarlo.',
+  invalid_device: 'Este dispositivo no se pudo registrar para las notificaciones.',
+  device_limit: 'Ya hay 10 dispositivos con notificaciones. Apágalas en uno para encenderlas aquí.',
   action_has_history: 'Esta acción ya tiene registros, así que no se borra. Puedes archivarla.',
 };
 

@@ -21,6 +21,9 @@ export type Mandala = {
   name: string;
   icon: string;
   goal: string;
+  /** The evening reminder of this mandala, and its time as HH:MM. */
+  remindersOn: boolean;
+  reminderTime: string;
   archived: boolean;
   /** A mandala and what was archived with it share this moment. */
   archivedAt: string | null;
@@ -53,6 +56,8 @@ export type Action = {
   completedOn: string | null;
   /** How long a habit takes, when the person said. */
   minutes: number | null;
+  /** When a habit reminds, as HH:MM, if it does. */
+  reminderTime: string | null;
   archived: boolean;
   archivedAt: string | null;
 };

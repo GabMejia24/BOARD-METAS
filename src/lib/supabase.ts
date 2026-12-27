@@ -30,5 +30,12 @@ export function createSupabaseClient(url: string, key: string, { storage, fetch 
     return isolated.auth.updateUser({ password });
   }
 
-  return Object.assign(client, { updatePassword });
+  /** Removes a device as the holder of that token, even after the shared client forgot it. */
+  async function removeDevice(accessToken: string, endpoint: string): Promise<{ error: unknown }> {
+    const asSession = createClient(url, key, { accessToken: async () => accessToken, global: { fetch } });
+    const { error } = await asSession.rpc('remove_device', { p_endpoint: endpoint });
+    return { error };
+  }
+
+  return Object.assign(client, { updatePassword, removeDevice });
 }

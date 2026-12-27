@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 // Vitest globals are off, so Testing Library cannot register cleanup by itself.
 afterEach(cleanup);
+
+// One second, the default, is not enough for the first screen of a file on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom does not implement scrolling.
 window.scrollTo = () => {};

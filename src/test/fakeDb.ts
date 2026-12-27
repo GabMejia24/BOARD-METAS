@@ -10,10 +10,12 @@ import { addDays, isoWeekday, mondayOf, todayIn } from '@/plan/dates';
 export type Row = Record<string, unknown>;
 type DbError = { code: string; message: string };
 type Reply = { data: unknown; error: DbError | null };
-type Verb = 'select' | 'insert' | 'update' | 'delete' | 'upsert' | 'rpc';
+type Verb = 'select' | 'insert' | 'update' | 'delete' | 'upsert' | 'rpc' | 'invoke';
+export const FAKE_PUBLIC_KEY = 'BAECAwQF';
 
 const TABLES = [
   'vision', 'year_plans', 'mandalas', 'action_links', 'areas', 'actions', 'habit_schedules', 'habit_logs', 'objective_steps', 'rewards',
+  'reminder_settings', 'push_devices',
 ] as const;
 type Table = (typeof TABLES)[number];
 
@@ -63,9 +65,9 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
 
   const defaults: Partial<Record<Table, Row>> = {
     year_plans: { status: 'preparation', central_goal: '', timezone: null, starts_on: null },
-    mandalas: { archived_at: null, goal: '' },
+    mandalas: { archived_at: null, goal: '', reminders_on: true, reminder_time: '21:00:00' },
     areas: { archived_at: null },
-    actions: { due_on: null, size: null, completed_on: null, minutes: null, archived_at: null },
+    actions: { due_on: null, size: null, completed_on: null, minutes: null, reminder_time: null, archived_at: null },
     objective_steps: { done: false },
     rewards: { archived_at: null },
   };
@@ -332,6 +334,18 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
   }
 
   const functions: Record<string, (args: Row) => unknown> = {
+    register_device(args) {
+      if (!String(args.p_endpoint).startsWith('https://')) raise('invalid_device');
+      const own = tables.push_devices.find((d) => d.endpoint === args.p_endpoint);
+      if (!own && tables.push_devices.length >= 10) raise('device_limit');
+      const keys = { p256dh: args.p_p256dh, auth: args.p_auth };
+      if (own) Object.assign(own, keys);
+      else tables.push_devices.push({ id: id(), endpoint: args.p_endpoint, ...keys });
+      return own?.id ?? tables.push_devices.at(-1)!.id;
+    },
+    remove_device(args) {
+      tables.push_devices = tables.push_devices.filter((d) => d.endpoint !== args.p_endpoint);
+    },
     plan_progress: (args) => progress(args.p_plan),
     points_history: () => settings.history,
     mark_habit(args) {
@@ -386,7 +400,12 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       return starts;
     },
     create_habit(args) {
-      const action = addAction(args, { kind: 'habit', starts_on: '2027-01-01', minutes: args.p_minutes ?? null });
+      const action = addAction(args, {
+        kind: 'habit',
+        starts_on: '2027-01-01',
+        minutes: args.p_minutes ?? null,
+        reminder_time: args.p_reminder_time ?? null,
+      });
       tables.habit_schedules.push(schedule(action, args, '2027-01-01'));
       return action.id;
     },
@@ -546,8 +565,17 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     }),
   );
 
+  /** The send-reminders function: `target` is its action. */
+  const invoke = vi.fn(async (_: string, { body }: { body: { action: string; endpoint?: string } }) => {
+    const { data, error } = await answer('invoke', body.action, () => {
+      writes.push({ verb: 'invoke', target: body.action, payload: body });
+      return body.action === 'public_key' ? { publicKey: FAKE_PUBLIC_KEY } : { sent: true };
+    });
+    return { data, error };
+  });
+
   return {
-    client: { from: vi.fn(from), rpc } as unknown as DataClient,
+    client: { from: vi.fn(from), rpc, functions: { invoke } } as unknown as DataClient,
     rows: (table: Table) => tables[table],
     pauses,
     writes,

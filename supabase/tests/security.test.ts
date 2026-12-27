@@ -1,6 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
-import { fails, publicTables, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
+import { accountTables, fails, publicTables, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
 
 const context = useDb(seedAccounts);
 const a = { user: USER_A };
@@ -11,12 +11,13 @@ const WRITES: Record<string, { insert: string[]; update: string[] }> = {
   vision: { insert: ['body'], update: ['body'] },
   year_plans: { insert: [], update: ['central_goal'] },
   areas: { insert: ['icon', 'mandala_id', 'name', 'plan_id', 'position'], update: ['icon', 'name'] },
-  mandalas: { insert: [], update: ['goal', 'icon', 'name'] },
+  mandalas: { insert: [], update: ['goal', 'icon', 'name', 'reminder_time', 'reminders_on'] },
+  reminder_settings: { insert: ['level'], update: ['level'] },
   rewards: {
     insert: ['archived_at', 'cost', 'icon', 'name', 'plan_id'],
     update: ['archived_at', 'cost', 'icon', 'name'],
   },
-  actions: { insert: [], update: ['due_on', 'icon', 'minutes', 'size', 'title'] },
+  actions: { insert: [], update: ['due_on', 'icon', 'minutes', 'reminder_time', 'size', 'title'] },
   objective_steps: {
     insert: ['action_id', 'plan_id', 'position', 'title'],
     update: ['done', 'title'],
@@ -27,6 +28,10 @@ const WRITES: Record<string, { insert: string[]; update: string[] }> = {
   },
 };
 
+/** Tables only the server (service_role) reads. */
+const SERVER_ONLY = ['push_config', 'reminder_log'];
+/** Tables readable only in part: the keys of a device are not. */
+const SELECT_COLUMNS: Record<string, string[]> = { push_devices: ['created_at', 'endpoint', 'id', 'user_id'] };
 /** Steps are the only rows a client may delete. */
 const DELETABLE = ['objective_steps'];
 
@@ -34,6 +39,7 @@ const DELETABLE = ['objective_steps'];
 const CALLABLE = [
   'activate_year',
   'archive_action',
+  'claim_reminders',
   'complete_objective',
   'create_habit',
   'create_mandala',
@@ -47,7 +53,9 @@ const CALLABLE = [
   'pause_habit',
   'plan_progress',
   'points_history',
+  'register_device',
   'remove_area',
+  'remove_device',
   'remove_mandala',
   'reopen_objective',
   'reorder_steps',
@@ -61,6 +69,9 @@ const CALLABLE = [
   'start_plan',
   'unmark_habit',
 ];
+
+/** The ones signed-in users may not call. */
+const SERVER_FUNCTIONS = ['claim_reminders'];
 
 const PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 
@@ -105,7 +116,11 @@ describe('every public table', () => {
       'mandalas',
       'objective_steps',
       'processed_ops',
+      'push_config',
+      'push_devices',
       'redemptions',
+      'reminder_log',
+      'reminder_settings',
       'rewards',
       'vision',
       'weekly_reviews',
@@ -141,9 +156,13 @@ describe('every public table', () => {
     const { db } = context();
     for (const table of await publicTables(db)) {
       const expected = WRITES[table] ?? { insert: [], update: [] };
+      const select = SERVER_ONLY.includes(table) || SELECT_COLUMNS[table] ? [] : ['SELECT'];
       expect(await tablePrivileges(db, 'authenticated', table), table).toEqual(
-        DELETABLE.includes(table) ? ['SELECT', 'DELETE'] : ['SELECT'],
+        DELETABLE.includes(table) ? [...select, 'DELETE'] : select,
       );
+      const readable = await columnsWith(db, 'authenticated', table, 'SELECT');
+      if (SERVER_ONLY.includes(table)) expect(readable, table).toEqual([]);
+      if (SELECT_COLUMNS[table]) expect(readable, table).toEqual(SELECT_COLUMNS[table]);
       expect(await columnsWith(db, 'authenticated', table, 'INSERT'), table).toEqual(expected.insert);
       expect(await columnsWith(db, 'authenticated', table, 'UPDATE'), table).toEqual(expected.update);
       expect(await columnsWith(db, 'authenticated', table, 'REFERENCES'), table).toEqual([]);
@@ -153,6 +172,10 @@ describe('every public table', () => {
   it('shows each account its own rows only', async () => {
     const { db } = context();
     for (const table of await publicTables(db)) {
+      if (SERVER_ONLY.includes(table)) {
+        await fails(db, a, `select * from public.${table}`, [], '42501', `permission denied for table ${table}`);
+        continue;
+      }
       for (const [actor, id] of [
         [a, USER_A],
         [b, USER_B],
@@ -167,7 +190,7 @@ describe('every public table', () => {
 
   it('does not let account B change or delete rows of account A', async () => {
     const { db } = context();
-    for (const table of await publicTables(db)) {
+    for (const table of await accountTables(db)) {
       const before = await snapshot(db, table);
       for (const column of await columnsWith(db, 'authenticated', table, 'UPDATE')) {
         const result = await run(
@@ -198,7 +221,7 @@ describe('every public table', () => {
 
   it('rejects rows written in another name even if a column grant slipped through', async () => {
     const { db } = context();
-    for (const table of await publicTables(db)) {
+    for (const table of await accountTables(db)) {
       await db.exec(`grant insert on public.${table} to authenticated`);
       await fails(
         db,
@@ -213,7 +236,7 @@ describe('every public table', () => {
 
   it('has a user_id that defaults to the caller and cascades with the account', async () => {
     const { db } = context();
-    for (const table of await publicTables(db)) {
+    for (const table of await accountTables(db)) {
       const { rows } = await db.query(
         `select 1 from pg_attribute att
            join pg_attrdef def on def.adrelid = att.attrelid and def.adnum = att.attnum
@@ -254,7 +277,8 @@ describe('every public function', () => {
         order by 1`,
     );
     expect(rows.map((row) => row.proname)).toEqual(
-      [...CALLABLE, 'can_mark', 'local_date', 'week_quota', 'week_start'].sort(),
+      [...CALLABLE.filter((name) => !SERVER_FUNCTIONS.includes(name)), 'can_mark', 'local_date', 'week_quota', 'week_start']
+        .sort(),
     );
   });
 });
@@ -321,6 +345,11 @@ describe('writes a signed-in user can make', () => {
     ['insert into public.habit_seals default values', 'habit_seals'],
     ['insert into public.processed_ops default values', 'processed_ops'],
     ['truncate public.areas', 'areas'],
+    ['select p256dh from public.push_devices', 'push_devices'],
+    ['select * from public.push_config', 'push_config'],
+    ["update public.push_devices set endpoint = 'x'", 'push_devices'],
+    ['delete from public.push_devices', 'push_devices'],
+    ['insert into public.push_devices default values', 'push_devices'],
   ])('cannot %s', async (sql, table) => {
     await fails(context().db, a, sql, [], '42501', `permission denied for table ${table}`);
   });

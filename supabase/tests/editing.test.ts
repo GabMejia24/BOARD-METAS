@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, fails, insert, publicTables, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
+import { accountTables, createDb, fails, insert, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
 import { migrate } from './db.ts';
 
 const context = useDb(seedAccounts);
@@ -115,7 +115,7 @@ it('the account is deleted with archived and completed things in a closed year',
   await run(db, 'auth_admin', 'delete from auth.users where id = $1', [USER_A]);
   await db.exec('set constraints all immediate');
 
-  for (const table of await publicTables(db)) {
+  for (const table of await accountTables(db)) {
     expect(await sql(`select 1 from public.${table} where user_id = $1`, [USER_A]), table).toEqual([]);
     expect((await sql(`select 1 from public.${table} where user_id = $1`, [USER_B])).length, table).toBeGreaterThan(0);
   }

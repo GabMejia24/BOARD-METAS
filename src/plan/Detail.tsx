@@ -158,6 +158,7 @@ function ActionDetail({ data, action, show }: { data: PlanData; action: Action; 
       {habit ? (
         <>
           {current && <p>{frequencyWords(current.frequency)}</p>}
+          {action.reminderTime && <p>Aviso a las {action.reminderTime}</p>}
           {pending && <p className="callout">{pendingWords(pending)}</p>}
           <HabitState data={data} action={action} show={show} />
         </>

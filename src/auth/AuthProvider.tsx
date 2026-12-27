@@ -2,6 +2,7 @@ import type { AuthChangeEvent, Session, SupabaseClient } from '@supabase/supabas
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIRM_EMAIL, isOffline, newPasswordMessage, NOT_CHANGED, OFFLINE, RESET_SENT, signInMessage, signUpMessage } from '@/auth/messages';
 import type { SessionGuard } from '@/auth/sessionGuard';
+import { forgetDevice } from '@/push/device';
 import { appUrl } from '@/lib/appUrl';
 
 export type AuthClient = Pick<
@@ -74,6 +75,8 @@ export type Client = {
   auth: AuthClient;
   /** Changes the password of that session's account and no other. */
   updatePassword: (session: Session, password: string) => Promise<{ error: unknown }>;
+  /** Removes a device with that token, which outlives the session being left. */
+  removeDevice: (accessToken: string, endpoint: string) => Promise<{ error: unknown }>;
 };
 
 type Props = {
@@ -159,6 +162,14 @@ export function AuthProvider({ client, recoveryLink = false, failedLink = false,
         // Leave at once: the server call may fail or hang without a connection.
         // Local scope drops this device's session first and keeps the other devices signed in.
         const token = sessions.beginSignOut();
+        // Not waited for: it keeps its own token and time limit. Nothing is left to do after Ajustes did it.
+        const leaving = stateRef.current.userId;
+        const removeDevice = async (endpoint: string) => {
+          if (!token) return;
+          const { error } = await client.removeDevice(token, endpoint);
+          if (error) throw error;
+        };
+        void forgetDevice({ removeDevice }, leaving);
         setState({ status: 'signedOut' });
         setLinkError(false);
         setAccountChanged(false);

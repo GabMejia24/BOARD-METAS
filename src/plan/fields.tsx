@@ -149,6 +149,39 @@ export function MinutesField({ value, onChange }: { value: string; onChange: (va
   );
 }
 
+export const HABIT_TIMES = { min: '05:00', max: '23:30' };
+export const EVENING_TIMES = { min: '12:00', max: '23:30' };
+
+/** Times are HH:MM, so they compare as text. */
+export const timeInRange = (time: string, { min, max }: { min: string; max: string }) => time >= min && time <= max;
+
+export const REMINDER_PROBLEM = 'Elige una hora de aviso entre las 05:00 y las 23:30.';
+
+/** Empty means no reminder. */
+export function ReminderTimeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="time-field">
+      <label className="field">
+        <span>Avisarme a las</span>
+        <input
+          type="time"
+          value={value}
+          min={HABIT_TIMES.min}
+          max={HABIT_TIMES.max}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+      {value ? (
+        <button className="link" type="button" onClick={() => onChange('')}>
+          Quitar hora
+        </button>
+      ) : (
+        <p className="muted">Opcional.</p>
+      )}
+    </div>
+  );
+}
+
 export function ObjectiveFields({
   dueOn,
   onDueOn,

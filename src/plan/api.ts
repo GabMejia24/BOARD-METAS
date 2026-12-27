@@ -15,8 +15,11 @@ import type {
   Schedule,
   Step,
 } from '@/plan/types';
+import { DEFAULT_LEVEL, type ReminderLevel } from '@/push/levels';
 
-export type DataClient = Pick<SupabaseClient, 'from' | 'rpc'>;
+export type DataClient = Pick<SupabaseClient, 'from' | 'rpc'> & {
+  functions: Pick<SupabaseClient['functions'], 'invoke'>;
+};
 
 export type ApiError = { code: string; message: string };
 
@@ -36,6 +39,8 @@ type MandalaRow = {
   name: string;
   icon: string;
   goal: string;
+  reminders_on: boolean;
+  reminder_time: string;
   archived_at: string | null;
 };
 type AreaRow = {
@@ -59,6 +64,7 @@ type ActionRow = {
   size: ObjectiveSize | null;
   completed_on: string | null;
   minutes: number | null;
+  reminder_time: string | null;
   archived_at: string | null;
 };
 type ScheduleRow = {
@@ -130,6 +136,9 @@ const toProgress = (row: ProgressRow): Progress => ({
   center: row.center,
 });
 
+/** The database writes times with seconds; the app works to the minute. */
+const toMinute = (time: string) => time.slice(0, 5);
+
 /** Whether the tables and plan_progress, read apart, tell the same story. */
 function agree(mandalas: MandalaRow[], areas: AreaRow[], actions: ActionRow[], progress: ProgressRow) {
   const known = new Set(mandalas.map((m) => m.id));
@@ -189,6 +198,20 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     (await send(db.rpc('plan_progress', { p_plan: planId }))) as ProgressRow;
 
   /** A change made elsewhere between the reads shows as a contradiction: one more try, then what came. */
+  async function callReminders(body: { action: 'public_key' } | { action: 'test'; endpoint: string }) {
+    // Unlike a query, a function call leaves at once, so this is checked before making it.
+    if (!alive()) throw { code: '', message: 'cancelled' } satisfies ApiError;
+    const { data, error } = (await db.functions.invoke('send-reminders', { body })) as {
+      data: unknown;
+      error: { name?: string; message?: string } | null;
+    };
+    if (error) {
+      const offline = error.name === 'FunctionsFetchError';
+      throw { code: '', message: offline ? 'Failed to fetch' : (error.message ?? '') } satisfies ApiError;
+    }
+    return data;
+  }
+
   async function load(year: number): Promise<PlanData> {
     const first = await readPlan(year);
     return (first.consistent ? first : await readPlan(year)).data;
@@ -219,7 +242,11 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
 
     const [mandalas, links, areas, actions, schedules, steps, rewards, progress] = await Promise.all([
       rows<MandalaRow>(
-        db.from('mandalas').select('id, position, name, icon, goal, archived_at').eq('plan_id', row.id).order('position'),
+        db
+          .from('mandalas')
+          .select('id, position, name, icon, goal, reminders_on, reminder_time, archived_at')
+          .eq('plan_id', row.id)
+          .order('position'),
       ),
       rows<LinkRow>(db.from('action_links').select('action_a, action_b, kind').eq('plan_id', row.id)),
       rows<AreaRow>(
@@ -232,7 +259,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       rows<ActionRow>(
         db
           .from('actions')
-          .select('id, area_id, position, kind, title, icon, starts_on, due_on, size, completed_on, minutes, archived_at')
+          .select('id, area_id, position, kind, title, icon, starts_on, due_on, size, completed_on, minutes, reminder_time, archived_at')
           .eq('plan_id', row.id)
           .order('position'),
       ),
@@ -263,8 +290,10 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         startsOn: row.starts_on,
       },
       mandalas: mandalas.map(
-        ({ archived_at, ...mandala }): Mandala => ({
+        ({ archived_at, reminders_on, reminder_time, ...mandala }): Mandala => ({
           ...mandala,
+          remindersOn: reminders_on !== false,
+          reminderTime: toMinute(reminder_time ?? '21:00'),
           archived: archived_at !== null,
           archivedAt: archived_at,
         }),
@@ -290,6 +319,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         size: a.size,
         completedOn: a.completed_on,
         minutes: a.minutes,
+        reminderTime: a.reminder_time ? toMinute(a.reminder_time) : null,
         archived: a.archived_at !== null,
         archivedAt: a.archived_at,
       })),
@@ -380,6 +410,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       { areaId, position, title, icon }: NewAction,
       frequency: Frequency,
       minutes: number | null = null,
+      reminderTime: string | null = null,
     ) => {
       await send(
         db.rpc('create_habit', {
@@ -389,6 +420,7 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
           p_icon: icon,
           ...frequencyArgs(frequency),
           p_minutes: minutes,
+          p_reminder_time: reminderTime,
         }),
       );
     },
@@ -412,13 +444,24 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     },
     updateAction: (
       id: string,
-      changes: { title?: string; icon?: string; dueOn?: string; size?: ObjectiveSize; minutes?: number | null },
+      changes: {
+        title?: string;
+        icon?: string;
+        dueOn?: string;
+        size?: ObjectiveSize;
+        minutes?: number | null;
+        reminderTime?: string | null;
+      },
     ) => {
-      const { dueOn, ...rest } = changes;
+      const { dueOn, reminderTime, ...rest } = changes;
       return sendRows(
         db
           .from('actions')
-          .update(dueOn === undefined ? rest : { ...rest, due_on: dueOn })
+          .update({
+            ...rest,
+            ...(dueOn !== undefined && { due_on: dueOn }),
+            ...(reminderTime !== undefined && { reminder_time: reminderTime }),
+          })
           .eq('id', id)
           .select('id'),
       );
@@ -458,6 +501,39 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     reorderSteps: async (actionId: string, ids: string[]) => {
       await send(db.rpc('reorder_steps', { p_action: actionId, p_steps: ids }));
     },
+
+    setMandalaReminder: (id: string, changes: { remindersOn?: boolean; reminderTime?: string }) =>
+      sendRows(
+        db
+          .from('mandalas')
+          .update({
+            ...(changes.remindersOn !== undefined && { reminders_on: changes.remindersOn }),
+            ...(changes.reminderTime !== undefined && { reminder_time: changes.reminderTime }),
+          })
+          .eq('id', id)
+          .select('id'),
+      ),
+    loadReminderLevel: async (): Promise<ReminderLevel> =>
+      (await rows<{ level: ReminderLevel }>(db.from('reminder_settings').select('level')))[0]?.level ?? DEFAULT_LEVEL,
+    saveReminderLevel: (level: ReminderLevel) =>
+      sendRows(db.from('reminder_settings').upsert({ level }).select('level')),
+
+    publicKey: async () => {
+      const key = ((await callReminders({ action: 'public_key' })) as { publicKey?: unknown } | null)?.publicKey;
+      if (typeof key !== 'string' || !key) throw { code: '', message: 'no_public_key' } satisfies ApiError;
+      return key;
+    },
+    sendTestReminder: async (endpoint: string) => {
+      await callReminders({ action: 'test', endpoint });
+    },
+    registerDevice: async (endpoint: string, p256dh: string, auth: string) => {
+      await send(db.rpc('register_device', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth }));
+    },
+    removeDevice: async (endpoint: string) => {
+      await send(db.rpc('remove_device', { p_endpoint: endpoint }));
+    },
+    deviceRegistered: async (endpoint: string) =>
+      (await rows<{ id: string }>(db.from('push_devices').select('id').eq('endpoint', endpoint))).length > 0,
 
     addReward: (planId: string, name: string, icon: string, cost: number) =>
       sendRows(db.from('rewards').insert({ plan_id: planId, name, icon, cost }).select('id')),

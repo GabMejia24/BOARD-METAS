@@ -1,6 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
-import { fails, publicTables, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
+import { accountTables, fails, run, seedAccounts, useDb, USER_A, USER_B } from './helpers';
 
 const context = useDb(seedAccounts);
 const a = { user: USER_A };
@@ -100,7 +100,7 @@ describe('deleting the account', () => {
   it.each(['active', 'closed'])('removes everything with an %s plan', async (status) => {
     const { db, data } = context();
     if (status === 'closed') await close(db, data.a.plan);
-    const tables = await publicTables(db);
+    const tables = await accountTables(db);
     for (const table of tables) expect(await rowsOf(db, table, USER_A), table).toBeGreaterThan(0);
 
     await run(db, 'auth_admin', 'delete from auth.users where id = $1', [USER_A]);

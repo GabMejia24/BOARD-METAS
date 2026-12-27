@@ -335,13 +335,14 @@ describe('page titles', () => {
   it('names the sign in screen', async () => {
     setup();
     await screen.findByLabelText('Correo');
-    expect(document.title).toBe('Entrar · Mi plan 2027');
+    // The title is set just after the screen appears.
+    await waitFor(() => expect(document.title).toBe('Entrar · Mi plan 2027'));
   });
 
   it('names the new password screen', async () => {
     setup({ signedIn: true, link: { recovery: true, error: false } });
     await screen.findByRole('heading', { name: 'Elige una contraseña nueva' });
-    expect(document.title).toBe('Contraseña nueva · Mi plan 2027');
+    await waitFor(() => expect(document.title).toBe('Contraseña nueva · Mi plan 2027'));
   });
 
   it('names the setup screen', () => {

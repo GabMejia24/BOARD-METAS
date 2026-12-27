@@ -601,3 +601,110 @@ h3 {
 .detail > .link {
   justify-self: start;
 }
+
+/* Reminders: settings and the time of a habit */
+
+.page > .group {
+  margin-bottom: -10px;
+}
+
+.page > .card .switch-row + .field {
+  margin-top: 8px;
+}
+
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.switch-row > div {
+  min-width: 0;
+}
+
+.switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  min-height: 44px;
+}
+
+.switch span {
+  position: relative;
+  width: 52px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--field-border);
+  transition: background-color var(--motion) var(--ease);
+}
+
+.switch span::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sheet);
+  transition: transform var(--motion) var(--ease);
+}
+
+.switch[aria-checked='true'] span {
+  background: var(--ink);
+}
+
+.switch[aria-checked='true'] span::after {
+  transform: translateX(20px);
+}
+
+.choice.level {
+  border: 2px solid transparent;
+  background: var(--paper);
+}
+
+.choice.level[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+.reminder-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.reminder-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.reminder-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.reminder-name svg {
+  flex: none;
+  font-size: 22px;
+}
+
+.time-field .field input {
+  min-height: 44px;
+}
+
+.time-field p {
+  padding: 4px 4px 0;
+  font-size: 0.875rem;
+}
+
+.page > .card > .button:only-child {
+  margin-top: 0;
+}

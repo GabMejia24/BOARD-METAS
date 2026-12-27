@@ -12,6 +12,7 @@ import { PGlite } from '@electric-sql/pglite';
 const SUPABASE_STUB = `
   create role anon nologin;
   create role authenticated nologin;
+  create role service_role nologin bypassrls;
   create role migrator nologin;
   create role auth_admin nologin;
 
@@ -20,18 +21,18 @@ const SUPABASE_STUB = `
   create function auth.uid() returns uuid language sql stable as $$
     select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
   $$;
-  grant usage on schema auth to anon, authenticated, migrator, auth_admin;
+  grant usage on schema auth to anon, authenticated, service_role, migrator, auth_admin;
   grant select, references on auth.users to migrator;
   grant select, delete on auth.users to auth_admin;
 
   grant usage, create on schema public to migrator;
-  grant usage on schema public to anon, authenticated;
+  grant usage on schema public to anon, authenticated, service_role;
   alter default privileges for role migrator in schema public
-    grant all on tables to anon, authenticated;
+    grant all on tables to anon, authenticated, service_role;
   alter default privileges for role migrator in schema public
-    grant all on sequences to anon, authenticated;
+    grant all on sequences to anon, authenticated, service_role;
   alter default privileges for role migrator in schema public
-    grant all on functions to anon, authenticated;
+    grant all on functions to anon, authenticated, service_role;
 `;
 
 /** A database with the stub and the migrations, optionally only those up to `until`. */
