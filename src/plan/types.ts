@@ -68,6 +68,12 @@ export type Step = { id: string; actionId: string; position: number; title: stri
 
 export type Reward = { id: string; name: string; icon: string; cost: number };
 
+/** One time a reward was redeemed, with its name and cost as they were. */
+export type Redemption = { id: string; rewardId: string; name: string; cost: number; redeemedAt: string };
+
+/** What a week brings in points: from recent weeks, or if every habit were met. */
+export type PointsPace = { weekly: number; basis: 'recent' | 'planned' };
+
 export type PlanData = {
   vision: string;
   plan: Plan | null;
@@ -78,7 +84,10 @@ export type PlanData = {
   actions: Action[];
   schedules: Schedule[];
   steps: Step[];
+  /** Active ones; the archived are apart. */
   rewards: Reward[];
+  archivedRewards: Reward[];
+  redemptions: Redemption[];
   /** What the server calculates about the plan; null without one. The app never computes it. */
   progress: Progress | null;
 };

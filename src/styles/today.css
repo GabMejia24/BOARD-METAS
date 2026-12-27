@@ -282,3 +282,57 @@ button.tile.area.complete[aria-pressed='true'],
 button.tile.area.complete:focus-visible {
   outline-color: var(--ink);
 }
+
+/* The day's progress, above its habits. */
+
+.day-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0 12px;
+}
+
+.day-head .group {
+  padding-bottom: 4px;
+  font-size: 1.5rem;
+}
+
+.day-count {
+  margin-left: auto;
+  padding: 0 4px 4px;
+  color: var(--muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-head + .dots {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 2px 4px 0;
+}
+
+.day-left {
+  padding: 4px 4px 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.dots + .day-left {
+  padding-top: 10px;
+}
+
+.day-head ~ .habits {
+  margin-top: 10px;
+}
+
+.group.sub {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+/* With large text the points drop to their own line before a word of the heading is cut. */
+.header.with-aside h1 {
+  min-width: min-content;
+}

@@ -18,9 +18,9 @@ const db = createClient(PROJECT_URL, secretKey(), {
 });
 
 /** The data of a query, or its error as an exception. */
-async function read<T>(query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
+async function read<T>(query: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<T> {
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw Object.assign(new Error('database'), { name: 'DatabaseError', code: error.code });
   return data as T;
 }
 

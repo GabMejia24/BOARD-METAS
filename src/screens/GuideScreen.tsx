@@ -432,7 +432,7 @@ function RewardStep({ data, sheets, go }: StepProps) {
                 className="link"
                 type="button"
                 aria-label={`Quitar ${reward.name}`}
-                onClick={() => void save((api) => api.removeReward(reward.id))}
+                onClick={() => void save((api) => api.archiveReward(reward.id))}
               >
                 Quitar
               </button>

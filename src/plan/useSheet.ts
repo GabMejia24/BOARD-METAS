@@ -18,7 +18,10 @@ export type SheetRequest =
   | { type: 'archived'; areaId?: string }
   | { type: 'restore'; actionId: string }
   | { type: 'restoreArea'; areaId: string }
-  | { type: 'reward' }
+  /** Without an id it is a new one. */
+  | { type: 'reward'; rewardId?: string }
+  | { type: 'redeem'; rewardId: string }
+  | { type: 'archivedRewards' }
   | { type: 'points' }
   | { type: 'complete'; actionId: string }
   | { type: 'pause'; actionId: string };

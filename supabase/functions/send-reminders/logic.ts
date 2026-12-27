@@ -41,6 +41,9 @@ export interface Notice {
   tag: string;
   /** Relative to the app: empty is Hoy. */
   url: string;
+  /** The push_devices record it is for, and until when it is worth showing: the worker checks both. */
+  device: string;
+  expires_at: string;
 }
 
 /** A long title would push the rest of the sentence off the notification. */
@@ -66,6 +69,8 @@ export function compose(claim: Claim): Notice {
     body: phrase(claim.level, situation, claim.date, claim.ref, slots),
     tag: `${claim.kind}-${claim.ref}`,
     url: '',
+    device: claim.device_id,
+    expires_at: claim.expires_at,
   });
 
   if (claim.kind === 'comeback') {
@@ -88,11 +93,13 @@ export function compose(claim: Claim): Notice {
   return say(mandala, done * 2 < total ? 'closing_low' : 'closing_some', slots);
 }
 
-export const testNotice = (level: Level, date: string, ref: string): Notice => ({
+export const testNotice = (level: Level, date: string, device: string, expiresAt: Date): Notice => ({
   title: 'Notificación de prueba',
-  body: phrase(level, 'test', date, ref),
+  body: phrase(level, 'test', date, device),
   tag: 'test',
   url: '',
+  device,
+  expires_at: expiresAt.toISOString(),
 });
 
 /** Whole seconds left before the deadline; 0 or less means too late. */

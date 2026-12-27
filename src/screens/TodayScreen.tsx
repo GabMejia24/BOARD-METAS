@@ -7,7 +7,6 @@ import {
   activeActions,
   activeMandalas,
   capitalize,
-  formatNumber,
   frequencyState,
   frequencyWords,
   habitProgress,
@@ -16,13 +15,13 @@ import {
   streakWords,
 } from '@/plan/logic';
 import { PlanGate } from '@/plan/PlanGate';
+import { PointsButton } from '@/plan/PointsButton';
 import { markKey, usePlan } from '@/plan/PlanProvider';
 import { SheetHost } from '@/plan/SheetHost';
 import type { Action, DayState, HabitProgress, PlanData, Progress } from '@/plan/types';
 import { type SheetRequest, useSheet } from '@/plan/useSheet';
 import { Screen } from '@/screens/Screen';
 import { iconName } from '@/ui/iconName';
-import { useCountUp } from '@/ui/motion';
 import { Seal } from '@/ui/Seal';
 
 /** With more than one mandala, each thing says which is its own. */
@@ -30,6 +29,9 @@ const mandalaName = (data: PlanData, action: Action) =>
   activeMandalas(data).length > 1 ? (mandalaOf(data, action)?.name ?? '') : '';
 
 const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+
+/** Beyond this many habits the dots say nothing at a glance. */
+const MAX_DOTS = 10;
 
 /** How far ahead an objective shows up. */
 const SOON_DAYS = 14;
@@ -70,17 +72,6 @@ export function TodayScreen() {
         )}
       </PlanGate>
     </Screen>
-  );
-}
-
-function PointsButton({ balance, onClick }: { balance: number; onClick: () => void }) {
-  const shown = useCountUp(balance);
-  const word = (value: number) => (value === 1 ? 'punto' : 'puntos');
-  return (
-    // The name carries the final figure, so the count is never read out number by number.
-    <button className="points" type="button" aria-label={`${formatNumber(balance)} ${word(balance)}`} onClick={onClick}>
-      <b>{formatNumber(shown)}</b> {word(shown)}
-    </button>
   );
 }
 
@@ -242,6 +233,20 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
   const weeksBack = daysBetween(mondayOf(date), mondayOf(today)) / 7;
   const hasHabits = actions.some((a) => a.kind === 'habit');
 
+  const done = due.filter((row) => row.marked).length;
+  const left = due.length - done;
+  // A past day is told in the past, without promising what may no longer be possible.
+  const remaining =
+    left === 0
+      ? ''
+      : date === today
+        ? `te ${left === 1 ? 'queda' : 'quedan'} ${left}`
+        : `${left === 1 ? 'quedó' : 'quedaron'} ${left} sin marcar`;
+  // With one mandala chosen only that one is spoken of, never the whole day.
+  const leftWords = only
+    ? joined('En este mandala', remaining)
+    : remaining && capitalize(date === today ? `${remaining} para completar el día` : remaining);
+
   return (
     <>
       {openDates.length === 2 && openDates[0] === today && openDates[1] === yesterday ? (
@@ -283,7 +288,14 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
 
       {due.length > 0 && (
         <div key={`due-${picked}-${only}`} className={fading}>
-          <h2 className="group">{date === today ? 'Toca hoy' : date === yesterday ? 'Tocaba ayer' : 'Tocaba ese día'}</h2>
+          <div className="day-head">
+            <h2 className="group">{date === today ? 'Toca hoy' : date === yesterday ? 'Tocaba ayer' : 'Tocaba ese día'}</h2>
+            <p className="day-count">
+              {done} de {plural(due.length, 'hábito', 'hábitos')}
+            </p>
+          </div>
+          {due.length <= MAX_DOTS && <Dots done={done} expected={due.length} />}
+          {leftWords && <p className="day-left">{leftWords}</p>}
           {habitRows(due, dueNote)}
         </div>
       )}
@@ -292,7 +304,7 @@ function OpenDay({ data, progress, show }: { data: PlanData; progress: Progress;
       </p>
       {weekly.length > 0 && (
         <div key={`week-${picked}-${only}`} className={fading}>
-          <h2 className="group">{weeksBack === 0 ? 'Esta semana' : weeksBack === 1 ? 'La semana pasada' : 'Esa semana'}</h2>
+          <h2 className="group sub">{weeksBack === 0 ? 'Esta semana' : weeksBack === 1 ? 'La semana pasada' : 'Esa semana'}</h2>
           {habitRows(weekly, weeklyNote)}
         </div>
       )}

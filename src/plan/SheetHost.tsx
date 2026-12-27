@@ -10,6 +10,7 @@ import { CompleteSheet } from '@/plan/sheets/CompleteSheet';
 import { NewMandalaSheet, RemoveMandalaSheet } from '@/plan/sheets/MandalaSheets';
 import { PauseSheet } from '@/plan/sheets/PauseSheet';
 import { PointsSheet } from '@/plan/sheets/PointsSheet';
+import { ArchivedRewardsSheet, RedeemSheet } from '@/plan/sheets/RedeemSheets';
 import { RewardSheet } from '@/plan/sheets/RewardSheet';
 import { SuggestionSheet } from '@/plan/sheets/SuggestionSheet';
 import type { Action, PlanData } from '@/plan/types';
@@ -96,7 +97,11 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
     case 'restoreArea':
       return <RestoreAreaSheet data={data} areaId={sheet.areaId} onClose={close} />;
     case 'reward':
-      return <RewardSheet data={data} onClose={close} />;
+      return <RewardSheet data={data} rewardId={sheet.rewardId} onClose={close} />;
+    case 'redeem':
+      return <RedeemSheet data={data} rewardId={sheet.rewardId} onClose={close} />;
+    case 'archivedRewards':
+      return <ArchivedRewardsSheet data={data} onClose={close} />;
     case 'points':
       return <PointsSheet data={data} onClose={close} />;
     case 'complete':

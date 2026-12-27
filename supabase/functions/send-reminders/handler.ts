@@ -85,6 +85,13 @@ async function run(deps: Deps): Promise<Count> {
   return count;
 }
 
+const word = (value: unknown) => (typeof value === 'string' && /^\w{1,40}$/.test(value) ? value : '');
+
+const describe = (error: unknown) => {
+  const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+  return [word(name) || 'Error', word(code)];
+};
+
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   const cors = corsHeaders(request.headers.get('origin'));
   const reply = (status: number, body: unknown) => Response.json(body, { status, headers: cors });
@@ -111,13 +118,14 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     const device = isPushEndpoint(input.endpoint) ? await deps.findDevice(user, input.endpoint) : null;
     if (!device) return reply(404, { error: 'invalid_device' });
     const date = deps.now().toISOString().slice(0, 10);
-    const notice = testNotice(await deps.level(user), date, device.id);
+    const expires = new Date(deps.now().getTime() + TEST_TTL * 1000);
+    const notice = testNotice(await deps.level(user), date, device.id, expires);
     const result = await deliver(deps, device, notice, await vapidKeys(deps), TEST_TTL);
     if (result === 'sent') return reply(200, { ok: true });
     return result === 'gone' ? reply(410, { error: 'invalid_device' }) : reply(502, { error: 'send_failed' });
   } catch (error) {
-    // The message only: nothing here carries keys, but the objects might.
-    console.error('send-reminders:', error instanceof Error ? error.message : 'error');
+    // Kind and code only: a message or an object can quote an address or a key.
+    console.error('send-reminders:', ...describe(error));
     return reply(500, { error: 'internal' });
   }
 }

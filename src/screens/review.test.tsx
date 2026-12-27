@@ -147,10 +147,83 @@ describe('tables and progress that disagree', () => {
     expect(data.progress!.objectives).toHaveLength(1);
   });
 
-  it('are read only once more, and then taken as they are', async () => {
-    const { calls, data } = await load(5, (p) => (p.objectives[0]!.points = 150));
+  it('fail after one more read, so nothing contradictory is shown', async () => {
+    const db = activeDb();
+    let calls = 0;
+    db.settings.adjust = (p) => {
+      calls += 1;
+      p.objectives[0]!.points = 150;
+    };
+    await expect(createPlanApi(db.client).load(2027)).rejects.toMatchObject({ message: 'inconsistent_read' });
     expect(calls).toBe(2);
-    expect(data.progress!.objectives[0]!.points).toBe(150);
+  });
+
+  it('are read once more when the points spent and the redemptions differ', async () => {
+    const { calls } = await load(1, (p) => (p.points.spent = 300));
+    expect(calls).toBe(2);
+  });
+
+  it('offer a retry on the first load', async () => {
+    const db = activeDb();
+    db.settings.adjust = (p) => (p.objectives[0]!.points = 150);
+    const { user } = open('/', db);
+    expect(await screen.findByText(/No se pudo cargar tu plan/)).toBeInTheDocument();
+    db.settings.adjust = null;
+    await user.click(button('Volver a intentar'));
+    expect(await findButton(/^Correr/)).toBeInTheDocument();
+  });
+
+  it('keep the last view and an accepted mark, with the notice', async () => {
+    const db = activeDb();
+    const { user } = open('/', db);
+    const run = await findButton(/^Correr/);
+    db.settings.adjust = (p) => (p.objectives[0]!.points = 150);
+    await user.click(run);
+    expect(await screen.findByText(/No se pudo actualizar/)).toBeInTheDocument();
+    expect(run).toHaveAttribute('aria-pressed', 'true');
+    expect(db.rows('habit_logs')).toHaveLength(1);
+  });
+
+  // Data the server can legitimately hold must never read as a contradiction.
+  it.each([
+    [
+      'archived items',
+      (db: FakeDb) => {
+        for (const id of ['run', 'paint']) db.rows('actions').find((a) => a.id === id)!.archived_at = 'then';
+        db.rows('areas')[0]!.archived_at = 'then';
+      },
+    ],
+    [
+      'a completed objective, also archived',
+      (db: FakeDb) =>
+        Object.assign(db.rows('actions')[1]!, { completed_on: '2027-02-01', points_awarded: 150, archived_at: 'then' }),
+    ],
+    [
+      'empty and archived mandalas',
+      (db: FakeDb) => {
+        const meta = db.rows('mandalas')[0]!;
+        db.rows('mandalas').push(
+          { ...meta, id: 'empty', position: 2 },
+          { ...meta, id: 'old', position: 3, archived_at: 'then' },
+        );
+      },
+    ],
+    ['a year not started', (db: FakeDb) => Object.assign(db.rows('year_plans')[0]!, { starts_on: '2027-06-01' })],
+    ['a year in preparation', (db: FakeDb) => Object.assign(db.rows('year_plans')[0]!, { status: 'preparation' })],
+    [
+      'redemptions of an archived reward',
+      (db: FakeDb) => {
+        db.rows('rewards')[0]!.archived_at = 'then';
+        db.rows('redemptions').push({ plan_id: 'plan', id: 'r1', reward_id: 'cafe', cost: 300 });
+      },
+    ],
+  ])('accept %s at the first read', async (_, arrange) => {
+    const db = activeDb();
+    arrange(db);
+    let calls = 0;
+    db.settings.adjust = () => (calls += 1);
+    await createPlanApi(db.client).load(2027);
+    expect(calls).toBe(1);
   });
 
   it('are read once when they agree', async () => {

@@ -5,6 +5,7 @@
 import type { PlanApi } from '@/plan/api';
 import { errorMessage, isConnectionError, NEEDS_CONNECTION } from '@/plan/messages';
 import { currentSubscription, NotReady, pushSupported, subscribe } from '@/push/browser';
+import { clearDeviceId, readDeviceId, saveDeviceId } from '@/push/deviceId';
 
 type Api = Pick<PlanApi, 'publicKey' | 'registerDevice' | 'removeDevice' | 'deviceRegistered'>;
 
@@ -63,6 +64,50 @@ function owner() {
   }
 }
 
+/**
+ * Shared by every tab. LEFT changes when an account leaves, TAKEN when one starts registering, so
+ * that work begun before either of them can tell. RETIRED is an address given up on signing out,
+ * whose late removal must not reach a new registration.
+ */
+const LEFT_KEY = 'mis-planes:reminders-left';
+const TAKEN_KEY = 'mis-planes:reminders-taken';
+const RETIRED_KEY = 'mis-planes:reminders-retired';
+/** The account the stored device id was written for; empty once it has left. */
+const ID_ACCOUNT_KEY = 'mis-planes:reminders-id-account';
+
+function stored(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Only other tabs and later visits miss it.
+  }
+}
+
+const stamp = (key: string) => store(key, `${Date.now()}-${Math.random()}`);
+
+/** From here on no reminder shows anything of the plan, until an account registers again. */
+export function leaveDevice(): Promise<void> {
+  stamp(LEFT_KEY);
+  store(ID_ACCOUNT_KEY, '');
+  return clearDeviceId();
+}
+
+/** For every session the app learns of: another tab or an email link can change the account. */
+export function noteAccount(userId: string | undefined) {
+  const idFor = stored(ID_ACCOUNT_KEY);
+  if (!userId || [owner(), idFor].some((known) => known && known !== userId)) void leaveDevice();
+  // An id that nobody is known to have written is not trusted; opening the app stores it again.
+  else if (idFor !== userId) void clearDeviceId();
+}
+
 /** Told when reminders here may have changed, so the screen reads the real state again. */
 const listeners = new Set<() => void>();
 
@@ -80,6 +125,9 @@ let inFlight: { endpoint: string; done: Promise<unknown> } | null = null;
 let generation = 0;
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Sign-out cleanups under way: nothing registers by itself meanwhile. */
+let forgetting = 0;
+
 /** One operation on the subscription at a time. */
 function serial<T>(work: () => Promise<T>): Promise<T> {
   const next = queue.then(work);
@@ -90,16 +138,24 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
 class Cancelled extends Error {}
 
 async function register(api: Api, userId: string, own: number) {
+  const left = stored(LEFT_KEY);
+  const cancelled = () => own !== generation || stored(LEFT_KEY) !== left;
   const stillWanted = () => {
-    if (own !== generation) throw new Cancelled();
+    if (cancelled()) throw new Cancelled();
   };
   stillWanted();
+  stamp(TAKEN_KEY);
+  const taken = stored(TAKEN_KEY);
+  // False once another tab or account has registered: the subscription is then theirs.
+  const stillOurs = () => stored(TAKEN_KEY) === taken;
   const publicKey = await api.publicKey();
   stillWanted();
   // A subscription the server does not list may be one it dropped because its address
   // stopped working, so a new one is asked for.
   const old = await currentSubscription();
-  if (old && !(await api.deviceRegistered(old.endpoint))) await old.unsubscribe();
+  if (old && (old.endpoint === stored(RETIRED_KEY) || !(await api.deviceRegistered(old.endpoint)))) {
+    await old.unsubscribe();
+  }
   let { subscription, created } = await subscribe(publicKey);
 
   async function send() {
@@ -110,12 +166,19 @@ async function register(api: Api, userId: string, own: number) {
     const done = api.registerDevice(endpoint, keys.p256dh, keys.auth);
     const sent = { endpoint, done };
     inFlight = sent;
+    let id: string;
     try {
-      await done;
+      id = await done;
     } finally {
       if (inFlight === sent) inFlight = null;
     }
     stillWanted();
+    store(ID_ACCOUNT_KEY, userId);
+    await saveDeviceId(id);
+    if (cancelled()) {
+      if (stillOurs()) await clearDeviceId(id);
+      throw new Cancelled();
+    }
   }
 
   try {
@@ -129,19 +192,30 @@ async function register(api: Api, userId: string, own: number) {
       await send();
     }
   } catch (error) {
-    if (created || own !== generation) await subscription.unsubscribe().catch(() => {});
+    if ((created || cancelled()) && stillOurs()) await subscription.unsubscribe().catch(() => {});
     throw error;
   }
 }
 
-export function deviceState(api: Api): Promise<DeviceState> {
+/** Listed for this account but without its stored id, reminders would stay generic: stores it first. */
+export function deviceState(api: Api, userId: string): Promise<DeviceState> {
   if (!pushSupported()) return Promise.resolve('unsupported');
+  const own = generation;
   return serial(async () => {
     if (Notification.permission === 'denied') return 'denied';
     try {
       const subscription = await currentSubscription();
       if (!subscription || Notification.permission !== 'granted') return 'off';
-      return (await api.deviceRegistered(subscription.endpoint)) ? 'on' : 'off';
+      if (!(await api.deviceRegistered(subscription.endpoint))) return 'off';
+      if (!forgetting && (await readDeviceId()) === null) {
+        // If it fails, the next look or opening tries again.
+        await register(api, userId, own).then(
+          () => setWanted(userId, true),
+          () => {},
+        );
+        return (await currentSubscription()) ? 'on' : 'off';
+      }
+      return 'on';
     } catch {
       return 'unknown';
     }
@@ -170,13 +244,18 @@ export async function enableDevice(api: Api, userId: string): Promise<DeviceResu
 
 type Remover = Pick<Api, 'removeDevice'>;
 
-/** Removes it from the server and cancels the subscription; either one is enough to stop. */
-async function remove(api: Remover) {
+/**
+ * Removes it from the server and cancels the subscription; either one is enough to stop.
+ * `stillOurs` says whether what the browser has now is still this account's.
+ */
+async function remove(api: Remover, stillOurs: () => boolean = () => true) {
   // A registration on its way could land after the removal, so it is removed again once answered.
   const pending = inFlight;
-  const subscription = await currentSubscription();
+  const found = await currentSubscription();
+  const subscription = stillOurs() ? found : null;
   const endpoint = subscription?.endpoint ?? pending?.endpoint;
   if (!endpoint) return;
+  store(RETIRED_KEY, endpoint);
   const removeAgain = async () => {
     await pending?.done.catch(() => {});
     if (pending) await api.removeDevice(pending.endpoint);
@@ -187,7 +266,7 @@ async function remove(api: Remover) {
     removeAgain(),
   ]);
   const cancelled = browser.status === 'fulfilled' && browser.value;
-  if (cancelled) setOwner(null);
+  if (cancelled && stillOurs()) setOwner(null);
   if (server.status === 'rejected' && !cancelled) throw server.reason;
 }
 
@@ -207,34 +286,56 @@ export async function disableDevice(api: Api, userId: string): Promise<DeviceRes
 /** For signing out. It never fails and never takes long, and it does not wait in line. */
 export async function forgetDevice(api: Remover, userId: string | undefined): Promise<void> {
   generation += 1;
+  // First of all: whatever fails or hangs below, nothing of the plan is shown from here on.
+  const cleared = leaveDevice();
   if (userId) setWanted(userId, false);
   if (!pushSupported()) return;
+  const taken = stored(TAKEN_KEY);
   let timer = 0;
+  forgetting += 1;
   await Promise.race([
-    remove(api).catch(() => {}),
+    cleared.then(() => remove(api, () => stored(TAKEN_KEY) === taken)).catch(() => {}),
     new Promise<void>((resolve) => {
       timer = window.setTimeout(resolve, FORGET_WAIT);
     }),
   ]);
   window.clearTimeout(timer);
+  forgetting -= 1;
   changed();
 }
 
 /**
  * When an account loads: drops a subscription left by another one, then registers again what was
- * on for this one and got lost or changed. Never asks for anything.
+ * on for this one, which also stores which record this browser is. Never asks for anything.
  */
 export function restoreDevice(api: Api, userId: string): Promise<void> {
   if (!pushSupported()) return Promise.resolve();
   const own = generation;
   return serial(async () => {
     const previous = owner();
-    if (previous && previous !== userId) {
-      await (await currentSubscription())?.unsubscribe();
-      setOwner(null);
+    if (previous !== userId) {
+      // Whatever id is stored was not written for this account.
+      await clearDeviceId();
+      if (previous) {
+        await (await currentSubscription())?.unsubscribe();
+        setOwner(null);
+      }
     }
-    if (!isWanted(userId) || Notification.permission !== 'granted') return;
-    await register(api, userId, own);
+    const granted = Notification.permission === 'granted';
+    if (isWanted(userId)) {
+      if (granted) await register(api, userId, own);
+      return;
+    }
+    if (forgetting) return;
+    // Unknown owner, or a registration that stopped halfway: the server says whether it is this account's.
+    const subscription = await currentSubscription();
+    if (!subscription || subscription.endpoint === stored(RETIRED_KEY)) return;
+    if (!(await api.deviceRegistered(subscription.endpoint))) {
+      if (!previous) await subscription.unsubscribe();
+    } else if (granted) {
+      await register(api, userId, own);
+      setWanted(userId, true);
+    }
   })
     .catch(() => {
       // The switch in Ajustes shows how it ended; the next opening tries again.

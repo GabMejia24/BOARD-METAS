@@ -604,8 +604,9 @@ h3 {
 
 /* Reminders: settings and the time of a habit */
 
-.page > .group {
-  margin-bottom: -10px;
+/* A heading sits the same short way above whatever follows it, a card or a list. */
+.page > .group + .card {
+  margin-top: 0;
 }
 
 .page > .card .switch-row + .field {
@@ -707,4 +708,96 @@ h3 {
 
 .page > .card > .button:only-child {
   margin-top: 0;
+}
+
+/* Rewards: vouchers whose stub fills up, and is stamped once redeemed. */
+
+.vouchers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group + .vouchers,
+.group ~ .vouchers {
+  margin-top: 0;
+}
+
+.voucher {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  min-height: 96px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+}
+
+.stub {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-right: 2px dashed var(--tile-strong);
+  font-size: 32px;
+  isolation: isolate;
+}
+
+.stub-fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  background: var(--wash);
+  transition: height var(--motion-slow) var(--ease);
+}
+
+.voucher-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.voucher-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+
+.voucher .button {
+  margin: 0;
+}
+
+.claimed {
+  padding: 14px 4px 0;
+  font-weight: 650;
+}
+
+.claimed:empty {
+  padding: 0;
+}
+
+.reward-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+
+/* A reward name in a narrow sheet title or a large text size still breaks. */
+.sheet-head .link {
+  flex: none;
+}
+
+/* With large text the action drops below instead of leaving the card. */
+.row-button {
+  flex-wrap: wrap;
 }

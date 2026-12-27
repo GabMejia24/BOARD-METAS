@@ -191,7 +191,8 @@ describe('claim_reminders', () => {
     expect(sent).toMatchObject([
       {
         kind: 'closing',
-        facts: { mandala: 'Meta 2027', done: 1, total: 3, pending: [{ title: 'Correr' }, { title: 'Leer' }] },
+        // Correr, 3 times a week with days to spare, was not promised for tonight.
+        facts: { mandala: 'Meta 2027', done: 1, total: 2, pending: [{ title: 'Leer' }] },
       },
     ]);
     expect(await claim(TODAY, '21:05')).toEqual([]);
@@ -202,7 +203,8 @@ describe('claim_reminders', () => {
       `insert into public.reminder_settings (level) values ('merciless')
        on conflict (user_id) do update set level = excluded.level`,
     );
-    expect(await claim(TODAY, '21:00')).toMatchObject([{ level: 'merciless' }]);
+    // Saturday: Correr has no day to spare.
+    expect(await claim('2027-03-13', '21:00')).toMatchObject([{ level: 'merciless' }]);
   });
 
   it.each([
@@ -258,7 +260,7 @@ describe('claim_reminders', () => {
     const { rows } = await run<{ v: string }>(context().db, a, "select public.create_mandala($1, 'Finanzas', 'x', 'Ahorrar') as v", [year().plan]);
     await direct('select public.move_area_to($1, $2, 1, null)', [year().area, rows[0]!.v]);
     await direct('select public.remove_mandala($1)', [rows[0]!.v]);
-    expect(await claim(TODAY, '21:00')).toEqual([]);
+    expect(await claim('2027-03-13', '21:00')).toEqual([]);
   });
 
   it('reports the same streak as the screen, and whether today can end it', async () => {
@@ -310,7 +312,9 @@ describe('claim_reminders', () => {
   it('does not count paused days, or days before activation, as days without marking', async () => {
     await query('delete from public.habit_logs');
     await query("update public.year_plans set activated_at = $2 where id = $1", [year().plan, at('2027-03-08', '10:00')]);
-    expect(kinds(await claim(TODAY, '21:00'))).toEqual(['closing']);
+    // Saturdays, when Correr has no day to spare.
+    expect(kinds(await claim('2027-03-13', '21:00'))).toEqual(['closing']);
+    await query('delete from public.reminder_log');
     await query("update public.year_plans set activated_at = null where id = $1", [year().plan]);
     await insert(context().db, 'habit_pauses', {
       user_id: USER_A,
@@ -319,7 +323,7 @@ describe('claim_reminders', () => {
       starts_on: '2027-01-01',
       ends_on: '2027-03-09',
     });
-    expect(kinds(await claim('2027-03-11', '21:00'))).toEqual(['closing']);
+    expect(kinds(await claim('2027-03-13', '21:00'))).toEqual(['closing']);
   });
 
   it('speaks for each account with its own plan, and leaves the caller as it was', async () => {
@@ -345,6 +349,57 @@ describe('claim_reminders', () => {
     await claim('2027-03-10', '21:00');
     const rows = await query('select 1 from public.reminder_log where local_date < $1', ['2027-02-01']);
     expect(rows).toEqual([]);
+  });
+});
+
+// Since 0006: "of today" leaves out the habits of so many times a week that can wait.
+describe('the closing of the night', () => {
+  const closing = async (date: string) => (await claim(date, '21:00')).map((row) => ({ kind: row.kind, ...row.facts }));
+  const of = (done: number, total: number, pending: string[]) => [
+    { kind: 'closing', done, total, pending: pending.map((title) => ({ title })) },
+  ];
+
+  it.each([
+    // Correr, 3 times a week, marked on Tuesday: 2 to go.
+    ['5 days left', '2027-03-10'],
+    ['3 days left', '2027-03-12'],
+  ])('is not sent while there is a day to spare (%s)', async (_, date) => {
+    expect(await closing(date)).toEqual([]);
+  });
+
+  it.each([
+    ['as many days left as are missing', '2027-03-13'],
+    ['fewer days left than are missing', '2027-03-14'],
+  ])('counts a weekly habit with %s', async (_, date) => {
+    expect(await closing(date)).toMatchObject(of(0, 1, ['Correr']));
+  });
+
+  it('counts a weekly habit marked today, spare days or not', async () => {
+    await mark(year().habit, TODAY);
+    await addHabit('Leer', 3, everyDay);
+    expect(await closing(TODAY)).toMatchObject(of(1, 2, ['Leer']));
+  });
+
+  it('counts the fixed days of today, and only the weekly that cannot wait', async () => {
+    await addHabit('Miércoles', 3, { days: [3] });
+    await addHabit('Lunes', 4, { days: [1] });
+    await addHabit('Holgado', 5, { times: 2 });
+    // Every day left is needed: 5 times with 5 days left.
+    await addHabit('Justo', 6, { times: 5 });
+    expect(await closing(TODAY)).toMatchObject(of(0, 2, ['Miércoles', 'Justo']));
+  });
+
+  it('is not sent when the week is already met', async () => {
+    for (const day of ['03-08', '03-11']) await mark(year().habit, `2027-${day}`);
+    expect(await closing('2027-03-14')).toEqual([]);
+  });
+
+  it('still calls back after 5 days, on a night with no closing', async () => {
+    await query('delete from public.habit_logs where log_date = $1', ['2027-03-09']);
+    await mark(year().habit, '2027-03-04');
+    const sent = await claim(TODAY, '21:00');
+    expect(sent).toMatchObject([{ kind: 'comeback', ref: year().plan, facts: { title: 'Correr', idle: 5 } }]);
+    expect(sent).toHaveLength(1);
   });
 });
 

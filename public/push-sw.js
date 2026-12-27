@@ -13,6 +13,38 @@ const appAddress = (url) => {
   }
 };
 
+// Which server record this browser is, written by src/push/deviceId.ts.
+async function storedDevice() {
+  try {
+    const cache = await caches.open('mis-planes-device');
+    const stored = await cache.match('/mis-planes-device-id');
+    return stored ? await stored.text() : '';
+  } catch {
+    return '';
+  }
+}
+
+// A push can arrive after this browser changed account, or too late to be of use.
+async function isForThisBrowser(data) {
+  if (!(Date.parse(data.expires_at) > Date.now())) return false;
+  return typeof data.device === 'string' && data.device !== '' && data.device === (await storedDevice());
+}
+
+// The browser requires a notification for every push: this one says nothing of the plan.
+const GENERIC = { title: 'Tienes un recordatorio', body: 'Abre la app para verlo.', tag: 'reminder', url: '' };
+
+async function show(received) {
+  const data = (await isForThisBrowser(received)) ? received : GENERIC;
+  const text = (value) => (typeof value === 'string' ? value : '');
+  await self.registration.showNotification(text(data.title) || GENERIC.title, {
+    body: text(data.body),
+    tag: text(data.tag),
+    icon: new URL('icon-192.png', self.registration.scope).href,
+    lang: 'es',
+    data: { url: appAddress(data.url) },
+  });
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -20,16 +52,7 @@ self.addEventListener('push', (event) => {
   } catch {
     // Empty or unreadable: a notification still has to be shown for every push.
   }
-  const text = (value) => (typeof value === 'string' ? value : '');
-  event.waitUntil(
-    self.registration.showNotification(text(data.title) || 'Tienes un recordatorio', {
-      body: text(data.body),
-      tag: text(data.tag),
-      icon: new URL('icon-192.png', self.registration.scope).href,
-      lang: 'es',
-      data: { url: appAddress(data.url) },
-    }),
-  );
+  event.waitUntil(show(data));
 });
 
 async function openApp(url) {

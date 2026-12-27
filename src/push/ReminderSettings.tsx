@@ -4,7 +4,7 @@ import { ErrorText, EVENING_TIMES, timeInRange } from '@/plan/fields';
 import { activeMandalas } from '@/plan/logic';
 import { errorMessage, isConnectionError, NEEDS_CONNECTION } from '@/plan/messages';
 import { usePlan } from '@/plan/PlanProvider';
-import type { Mandala } from '@/plan/types';
+import type { Mandala, PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import { type DeviceState, deviceState, disableDevice, enableDevice, onDeviceChange } from '@/push/device';
 import { currentSubscription } from '@/push/browser';
@@ -78,7 +78,10 @@ function ThisDevice() {
   // A state update is too late to stop a second tap in the same frame.
   const locked = useRef(false);
 
-  const check = useCallback(async () => setDevice(await read(deviceState)), [read]);
+  const check = useCallback(
+    async () => setDevice(await read((api) => deviceState(api, userId!))),
+    [read, userId],
+  );
 
   useEffect(() => {
     const look = () => {
@@ -172,18 +175,22 @@ function Level() {
   const { busy, error, save } = useSave();
   const [level, setLevel] = useState<ReminderLevel | null>(null);
   const [failed, setFailed] = useState('');
+  // Reads are numbered, and a save drops the ones before it: they may bring the old tone.
+  const reads = useRef(0);
 
   useEffect(() => {
     let shown = true;
-    const load = () =>
-      read((api) => api.loadReminderLevel()).then(
+    const load = () => {
+      const own = ++reads.current;
+      return read((api) => api.loadReminderLevel()).then(
         (value) => {
-          if (!shown) return;
+          if (!shown || own !== reads.current) return;
           setLevel(value);
           setFailed('');
         },
-        (failure) => shown && setFailed(errorMessage(failure)),
+        (failure) => shown && own === reads.current && setFailed(errorMessage(failure)),
       );
+    };
     void load();
     window.addEventListener('online', load);
     return () => {
@@ -208,7 +215,11 @@ function Level() {
           onClick={() =>
             void save(
               (api) => api.saveReminderLevel(option.value),
-              () => setLevel(option.value),
+              () => {
+                reads.current += 1;
+                setLevel(option.value);
+                setFailed('');
+              },
             )
           }
         >
@@ -226,42 +237,41 @@ const SETTLE = 800;
 
 function MandalaReminder({ mandala, closed }: { mandala: Mandala; closed: boolean }) {
   const { busy, error, setError, save } = useSave();
-  // What the server accepted, shown while the plan could not be read again. A new read replaces it.
-  const [accepted, setAccepted] = useState<{ base: Mandala; on?: boolean; time?: string }>({ base: mandala });
-  const confirmed = accepted.base === mandala ? accepted : { base: mandala };
-  const savedOn = confirmed.on ?? mandala.remindersOn;
-  const savedTime = confirmed.time ?? mandala.reminderTime;
-  const confirm = (change: { on?: boolean; time?: string }) =>
-    setAccepted((previous) => ({ ...(previous.base === mandala ? previous : {}), base: mandala, ...change }));
-  const [time, setTime] = useState(savedTime);
-  const [edited, setEdited] = useState(false);
+  const savedOn = mandala.remindersOn;
+  const savedTime = mandala.reminderTime;
+  // Only what is being typed is kept here; otherwise the field shows what is saved.
+  const [typed, setTyped] = useState<string | null>(null);
+  const time = typed ?? savedTime;
+  // A keyboard reports each digit, and 22:01 on the way to 22:15 is a time too.
+  const keyboard = useRef(false);
 
   // The value already sent, so a failed save is not repeated on its own.
   const tried = useRef('');
 
-  // Follows what is saved, unless something is being typed.
-  useEffect(() => {
-    if (!edited) setTime(savedTime);
-  }, [savedTime, edited]);
+  /** Keeps what the server accepted on screen even if the plan cannot be read again. */
+  const keep = (changes: Partial<Mandala>) => ({
+    confirmed: (data: PlanData) => ({
+      ...data,
+      mandalas: data.mandalas.map((m) => (m.id === mandala.id ? { ...m, ...changes } : m)),
+    }),
+  });
 
   function store(again = false) {
-    if (!edited || busy || (!again && time === tried.current)) return;
+    if (typed === null || busy || (!again && time === tried.current)) return;
     if (!timeInRange(time, EVENING_TIMES)) {
       if (time) setError('Elige una hora entre las 12:00 y las 23:30.');
       return;
     }
-    if (time === savedTime) return setEdited(false);
+    if (time === savedTime) return setTyped(null);
     tried.current = time;
     void save(
-      async (api) => {
-        await api.setMandalaReminder(mandala.id, { reminderTime: time });
-        confirm({ time });
-      },
+      (api) => api.setMandalaReminder(mandala.id, { reminderTime: time }),
       () => {
         tried.current = '';
         // Something newer may have been typed meanwhile; it is saved next.
-        if (current.current === time) setEdited(false);
+        if (current.current === time) setTyped(null);
       },
+      keep({ reminderTime: time }),
     );
   }
 
@@ -272,10 +282,10 @@ function MandalaReminder({ mandala, closed }: { mandala: Mandala; closed: boolea
   const latest = useRef(store);
   latest.current = store;
   useEffect(() => {
-    if (!edited) return;
+    if (typed === null || keyboard.current) return;
     const timer = window.setTimeout(() => latest.current(), SETTLE);
     return () => window.clearTimeout(timer);
-  }, [time, edited, busy]);
+  }, [typed, busy]);
 
   return (
     <li>
@@ -289,10 +299,11 @@ function MandalaReminder({ mandala, closed }: { mandala: Mandala; closed: boolea
           label={`Avisos de ${mandala.name}`}
           disabled={busy || closed}
           onTap={() =>
-            void save(async (api) => {
-              await api.setMandalaReminder(mandala.id, { remindersOn: !savedOn });
-              confirm({ on: !savedOn });
-            })
+            void save(
+              (api) => api.setMandalaReminder(mandala.id, { remindersOn: !savedOn }),
+              undefined,
+              keep({ remindersOn: !savedOn }),
+            )
           }
         />
       </div>
@@ -309,11 +320,17 @@ function MandalaReminder({ mandala, closed }: { mandala: Mandala; closed: boolea
             disabled={closed}
             onChange={(event) => {
               setError('');
-              setEdited(true);
               tried.current = '';
-              setTime(event.target.value);
+              setTyped(event.target.value);
             }}
-            onBlur={() => store(true)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') store(true);
+              else if (/^\d$|^Arrow(Up|Down)$/.test(event.key)) keyboard.current = true;
+            }}
+            onBlur={() => {
+              keyboard.current = false;
+              store(true);
+            }}
           />
         </label>
       )}

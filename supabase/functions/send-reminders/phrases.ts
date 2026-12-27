@@ -63,7 +63,7 @@ export const PHRASES: Record<Level, Record<Situation, string[]>> = {
     comeback: [
       'Llevas {days} días sin marcar. Vuelve con uno solo: {habit}.',
       'No hace falta hacerlo todo. Hoy, solo {habit}.',
-      'Pasaron {days} días. Retoma con {habit} y nada más.',
+      'Son {days} días sin marcas. Retoma con {habit} y nada más.',
       'Para volver basta con uno. Prueba con {habit}.',
     ],
     test: [
@@ -103,7 +103,7 @@ export const PHRASES: Record<Level, Record<Situation, string[]>> = {
       'Tienes {streak} de racha en {habit}. Hoy está en juego.',
       '{streak} cumpliendo {habit}. No rompas la racha por una excusa.',
       'Tu racha de {streak} depende de {habit}, hoy.',
-      'Construiste {streak} de racha. Un día en blanco la suelta.',
+      'Construiste {streak} de racha. Marcar {habit} la sostiene.',
     ],
     missed: [
       '{missed} veces seguidas sin marcar {habit}. ¿Cuántas más?',
@@ -114,7 +114,7 @@ export const PHRASES: Record<Level, Record<Situation, string[]>> = {
     comeback: [
       'Llevas {days} días sin marcar. Hoy empieza solo con {habit}.',
       'Vuelve con uno solo: {habit}. Lo demás puede esperar.',
-      'Pasaron {days} días. Tu plan sigue aquí: empieza por {habit}.',
+      'Son {days} días sin marcas. Tu plan sigue aquí: empieza por {habit}.',
       'Hoy se puede retomar. Basta con un hábito: {habit}.',
     ],
     test: [
@@ -172,7 +172,7 @@ export const PHRASES: Record<Level, Record<Situation, string[]>> = {
       'Funciona. ¿Todavía vas a decir que se te olvidó?',
       'Prueba recibida. Tus excusas quedan avisadas.',
       'Así se escucha una promesa cuando la dejas pendiente.',
-      'Listo. Marca lo tuyo y este teléfono se queda callado.',
+      'Listo. Desde aquí te voy a preguntar por lo que no marques.',
     ],
   },
 };

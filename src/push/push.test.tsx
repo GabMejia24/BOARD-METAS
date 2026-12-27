@@ -1,11 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { appRoute } from '@/push/ReminderLinks';
 import { createSessionGuard } from '@/auth/sessionGuard';
 import { LEVELS } from '@/push/levels';
-import { forgetDevice, restoreDevice } from '@/push/device';
+import { deviceState, enableDevice, forgetDevice, leaveDevice, noteAccount, restoreDevice } from '@/push/device';
 import { createPlanApi } from '@/plan/api';
 import { createSupabaseClient } from '@/lib/supabase';
 import { createFakeAuth, session, sessionFor } from '@/test/fakeAuth';
@@ -14,6 +14,28 @@ import workerSource from '../../public/push-sw.js?raw';
 
 const config = { ok: true, url: 'https://example.supabase.co', key: 'test-key' } as const;
 const WANTED = 'mis-planes:reminders:user-a';
+
+/** Cache Storage, which the app and the service worker share; jsdom has none. */
+function fakeCaches() {
+  const stores = new Map<string, Map<string, string>>();
+  return {
+    open: async (name: string) => {
+      const store = stores.get(name) ?? new Map<string, string>();
+      stores.set(name, store);
+      return {
+        match: async (key: string) => (store.has(key) ? new Response(store.get(key)) : undefined),
+        put: async (key: string, value: Response) => void store.set(key, await value.text()),
+        delete: async (key: string) => store.delete(key),
+      };
+    },
+  };
+}
+
+/** The device record the service worker would compare a reminder against. */
+const storedId = async () =>
+  (await (await (await caches.open('mis-planes-device')).match('/mis-planes-device-id'))?.text()) ?? null;
+const storeId = async (id: string) =>
+  (await caches.open('mis-planes-device')).put('/mis-planes-device-id', new Response(id));
 
 /** The parts of the browser that push uses. */
 function fakeBrowser({ permission = 'default', answer = 'granted' } = {}) {
@@ -26,15 +48,16 @@ function fakeBrowser({ permission = 'default', answer = 'granted' } = {}) {
   };
   function make(key: Uint8Array) {
     const endpoint = `https://fcm.googleapis.com/fcm/send/${++made}`;
-    return {
+    const made_ = {
       endpoint,
       options: { applicationServerKey: key.buffer },
       toJSON: () => ({ endpoint, keys: { p256dh: 'device-key', auth: 'device-secret' } }),
       unsubscribe: vi.fn(async () => {
-        current = null;
+        if (current === made_) current = null;
         return true;
       }),
     };
+    return made_;
   }
   const pushManager = {
     getSubscription: async () => current,
@@ -88,6 +111,7 @@ const endpoint = (n: number) => `https://fcm.googleapis.com/fcm/send/${n}`;
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('caches', fakeCaches());
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2027-03-10T12:00:00Z'));
 });
@@ -520,6 +544,13 @@ describe('the push script of the service worker', () => {
     }
     return {
       self,
+      /** A reminder for this browser, in time. */
+      own: async (payload: Record<string, unknown>) => {
+        await storeId('device-1');
+        await fire('push', {
+          data: { json: () => ({ device: 'device-1', expires_at: '2027-03-10T13:00:00Z', ...payload }) },
+        });
+      },
       push: (payload: unknown) => fire('push', { data: { json: () => payload } }),
       click: (url: unknown) => fire('notificationclick', { notification: { close: vi.fn(), data: { url } } }),
       fire,
@@ -527,8 +558,8 @@ describe('the push script of the service worker', () => {
   }
 
   it('shows the notification with an address inside the base path', async () => {
-    const { self, push } = worker();
-    await push({ title: 'Cierre', body: 'Falta uno', tag: 't', url: './' });
+    const { self, own } = worker();
+    await own({ title: 'Cierre', body: 'Falta uno', tag: 't', url: './' });
     expect(self.registration.showNotification).toHaveBeenCalledWith('Cierre', {
       body: 'Falta uno',
       tag: 't',
@@ -541,8 +572,8 @@ describe('the push script of the service worker', () => {
   it.each(['https://example.com/', '//example.com', '/otra-app/', 'javascript:alert(1)', 7])(
     'replaces the address %s by the app itself',
     async (url) => {
-      const { self, push, click } = worker();
-      await push({ title: 'x', url });
+      const { self, own, click } = worker();
+      await own({ title: 'x', url });
       expect(self.registration.showNotification.mock.calls[0]![1].data).toEqual({ url: scope });
       await click(url);
       expect(self.clients.openWindow).toHaveBeenCalledWith(scope);
@@ -553,6 +584,37 @@ describe('the push script of the service worker', () => {
     const { self, click } = worker();
     await click('');
     expect(self.clients.openWindow).toHaveBeenCalledWith(scope);
+  });
+
+  const generic = {
+    body: 'Abre la app para verlo.',
+    tag: 'reminder',
+    icon: `${scope}icon-192.png`,
+    lang: 'es',
+    data: { url: scope },
+  };
+  const secret = { title: 'Salud', body: 'Falta Correr', tag: 'closing-r', url: '' };
+  const inTime = { device: 'device-1', expires_at: '2027-03-10T13:00:00Z' };
+
+  it.each([
+    ['for another record', { ...inTime, device: 'device-2' }, 'device-1'],
+    ['with no record in it', { expires_at: inTime.expires_at }, 'device-1'],
+    ['from the previous function, which sends neither', {}, 'device-1'],
+    ['when nothing is stored', inTime, null],
+    ['after its deadline', { ...inTime, expires_at: '2027-03-10T11:59:59Z' }, 'device-1'],
+    ['with no deadline', { device: 'device-1' }, 'device-1'],
+  ])('names nothing of the plan %s', async (_, fields, stored) => {
+    const { self, push } = worker();
+    if (stored) await storeId(stored);
+    await push({ ...secret, ...fields });
+    expect(self.registration.showNotification.mock.calls).toEqual([['Tienes un recordatorio', generic]]);
+  });
+
+  it('names nothing of the plan when the storage cannot be read', async () => {
+    vi.stubGlobal('caches', { open: () => Promise.reject(new Error('blocked')) });
+    const { self, push } = worker();
+    await push({ ...secret, ...inTime });
+    expect(self.registration.showNotification.mock.calls).toEqual([['Tienes un recordatorio', generic]]);
   });
 
   it('still shows something for an unreadable push', async () => {
@@ -571,4 +633,266 @@ describe('the push script of the service worker', () => {
     expect(other.focus).not.toHaveBeenCalled();
     expect(self.clients.openWindow).not.toHaveBeenCalled();
   });
+});
+
+describe('whose reminders reach this device', () => {
+  const apiOf = (db: FakeDb) => createPlanApi(db.client);
+  const rowFor = (db: FakeDb, n: number) => db.rows('push_devices').find((d) => d.endpoint === endpoint(n))?.id;
+  /** A device this account turned on before. */
+  function turnedOn(owner: string | null = 'user-a') {
+    const browser = fakeBrowser({ permission: 'granted' });
+    browser.subscribed();
+    if (owner) localStorage.setItem('mis-planes:reminders-device', owner);
+    localStorage.setItem(WANTED, '1');
+    const db = newDb();
+    register(db, endpoint(1));
+    return { browser, db, api: apiOf(db) };
+  }
+  /** Holds one call of a fake until the returned function is called. */
+  function stall<T>(mock: { mockImplementationOnce: (f: () => Promise<T>) => unknown }, then: () => Promise<T>) {
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    mock.mockImplementationOnce(() => gate.then(then));
+    return () => go();
+  }
+
+  it('stores the record for the worker, also for one turned on before this version', async () => {
+    const { db, api } = turnedOn();
+    await restoreDevice(api, 'user-a');
+    expect(await storedId()).toBe(rowFor(db, 1));
+    await restoreDevice(api, 'user-a');
+    expect(await storedId()).toBe(rowFor(db, 1));
+  });
+
+  it('cancels a subscription of unknown owner that this account does not have', async () => {
+    const { browser, db, api } = turnedOn(null);
+    localStorage.removeItem(WANTED);
+    db.rows('push_devices').length = 0;
+    await storeId('of-someone-else');
+    await restoreDevice(api, 'user-b');
+    expect(browser.subscription()).toBeNull();
+    expect(await storedId()).toBeNull();
+  });
+
+  it('keeps one of unknown owner that this account has, and stores its record', async () => {
+    const { browser, db, api } = turnedOn(null);
+    localStorage.removeItem(WANTED);
+    await restoreDevice(api, 'user-a');
+    expect(browser.subscription()?.endpoint).toBe(endpoint(1));
+    expect(await storedId()).toBe(rowFor(db, 1));
+  });
+
+  it('shows nothing private while it cannot ask who owns it', async () => {
+    const { db, api } = turnedOn(null);
+    await storeId('of-someone-else');
+    db.fail('select', 'push_devices');
+    await restoreDevice(api, 'user-b');
+    expect(await storedId()).toBeNull();
+  });
+
+  it('forgets the stored record before anything is asked of the server', async () => {
+    const { api } = turnedOn();
+    await restoreDevice(api, 'user-a');
+    let seen: string | null = 'not asked';
+    await forgetDevice({ removeDevice: async () => void (seen = await storedId()) }, 'user-a');
+    expect(seen).toBeNull();
+    expect(await storedId()).toBeNull();
+  });
+
+  it.each(['SIGNED_OUT', 'SIGNED_IN'] as const)('forgets it when %s arrives from another tab', async (event) => {
+    fakeBrowser({ permission: 'granted' });
+    localStorage.setItem('mis-planes:reminders-device', 'user-a');
+    const { emit } = open('/ajustes');
+    await deviceSwitch();
+    await storeId('of-user-a');
+    await act(async () => emit(event, event === 'SIGNED_IN' ? sessionFor('user-b') : null));
+    await waitFor(async () => expect(await storedId()).toBeNull());
+  });
+
+  it('does not store a record registered while another tab signed out', async () => {
+    const { browser, db, api } = turnedOn();
+    db.hold('register_device');
+    const restoring = restoreDevice(api, 'user-a');
+    await waitFor(() => expect(browser.pushManager.subscribe).not.toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await leaveDevice();
+    db.release();
+    await restoring;
+    expect(await storedId()).toBeNull();
+    expect(browser.subscription()).toBeNull();
+  });
+
+  it('lets the same account sign in again while the old cleanup is still under way', async () => {
+    const { browser, db, api } = turnedOn();
+    const old = browser.subscription()!;
+    const finish = stall(old.unsubscribe, async () => true);
+    const forgetting = forgetDevice({ removeDevice: () => new Promise(() => {}) }, 'user-a');
+    await waitFor(() => expect(old.unsubscribe).toHaveBeenCalled());
+    expect(await enableDevice(api, 'user-a')).toEqual({ ok: true });
+    finish();
+    await forgetting;
+    expect(browser.subscription()?.endpoint).toBe(endpoint(2));
+    expect(await storedId()).toBe(rowFor(db, 2));
+    expect(localStorage.getItem('mis-planes:reminders-device')).toBe('user-a');
+  }, 10_000);
+
+  it('leaves the next account alone when the cleanup comes late', async () => {
+    const { browser, db, api } = turnedOn();
+    db.rows('push_devices').length = 0;
+    const old = browser.subscription()!;
+    const look = vi.spyOn(browser.pushManager, 'getSubscription');
+    let finish = () => {};
+    look.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(browser.subscription()))),
+    );
+    const removeDevice = vi.fn(async () => {});
+    const forgetting = forgetDevice({ removeDevice }, 'user-a');
+    await waitFor(() => expect(look).toHaveBeenCalled());
+    expect(await enableDevice(api, 'user-b')).toEqual({ ok: true });
+    finish();
+    await forgetting;
+    expect(old.unsubscribe).toHaveBeenCalled();
+    expect(browser.subscription()?.endpoint).toBe(endpoint(2));
+    expect(await storedId()).toBe(rowFor(db, 2));
+    expect(localStorage.getItem('mis-planes:reminders-device')).toBe('user-b');
+    expect(removeDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe('a partial or shared state', () => {
+  const apiOf = (db: FakeDb) => createPlanApi(db.client);
+  function listed(owner: string | null) {
+    const browser = fakeBrowser({ permission: 'granted' });
+    browser.subscribed();
+    if (owner) localStorage.setItem('mis-planes:reminders-device', owner);
+    const db = newDb();
+    register(db, endpoint(1));
+    return { browser, db, api: apiOf(db) };
+  }
+
+  it('recovers at the next opening from a registration that failed halfway', async () => {
+    const { db, api } = listed(null);
+    db.fail('rpc', 'register_device');
+    await restoreDevice(api, 'user-a');
+    expect(await storedId()).toBeNull();
+    await restoreDevice(api, 'user-a');
+    expect(await storedId()).toBe('device');
+    expect(localStorage.getItem(WANTED)).toBe('1');
+  });
+
+  it('heals a missing record before the switch says on', async () => {
+    const { db, api } = listed('user-a');
+    localStorage.setItem(WANTED, '1');
+    expect(await deviceState(api, 'user-a')).toBe('on');
+    expect(await storedId()).toBe('device');
+    expect(calls(db, 'register_device')).toHaveLength(1);
+  });
+
+  it('does not register again while signing out', async () => {
+    const { db, api } = listed('user-a');
+    let answer = () => {};
+    const forgetting = forgetDevice({ removeDevice: () => new Promise<void>((resolve) => (answer = resolve)) }, 'user-a');
+    await restoreDevice(api, 'user-a');
+    await deviceState(api, 'user-a');
+    expect(calls(db, 'register_device')).toHaveLength(0);
+    answer();
+    await forgetting;
+  });
+
+  it('drops the record of one account when another arrives, and keeps it for the same one', async () => {
+    const { api } = listed('user-a');
+    localStorage.setItem(WANTED, '1');
+    await restoreDevice(api, 'user-a');
+    noteAccount('user-a');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await storedId()).toBe('device');
+    // Nobody is known as owner, as after a registration cancelled halfway or lost storage.
+    localStorage.removeItem('mis-planes:reminders-device');
+    noteAccount('user-b');
+    await waitFor(async () => expect(await storedId()).toBeNull());
+  });
+
+  it('keeps the subscription another tab registered when this one is cancelled', async () => {
+    const browser = fakeBrowser({ permission: 'granted' });
+    localStorage.setItem(WANTED, '1');
+    localStorage.setItem('mis-planes:reminders-device', 'user-a');
+    const db = newDb();
+    db.hold('register_device');
+    const restoring = restoreDevice(apiOf(db), 'user-a');
+    await waitFor(() => expect(browser.subscription()).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await leaveDevice();
+    localStorage.setItem('mis-planes:reminders-taken', 'another tab');
+    db.release();
+    await restoring;
+    expect(browser.subscription()).not.toBeNull();
+  });
+});
+
+describe('what was saved in Ajustes', () => {
+  it('is still shown after changing screen while the plan cannot be read', async () => {
+    const browser = fakeBrowser();
+    const { db, user } = open();
+    const toggle = await screen.findByRole('switch', { name: /^Avisos de/ });
+    db.fail('select', 'mandalas', undefined, 10);
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await browser.message({ type: 'open-app', url: '' });
+    await waitFor(() => expect(screen.queryByRole('switch', { name: /^Avisos de/ })).not.toBeInTheDocument());
+    await browser.message({ type: 'open-app', url: 'ajustes' });
+    expect(await screen.findByRole('switch', { name: /^Avisos de/ })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('is not overwritten by a tone read before it was saved', async () => {
+    const { db, user } = open();
+    const soft = await screen.findByRole('button', { name: /^Suave/ });
+    await waitFor(() => expect(soft).toBeEnabled());
+    db.holdReply('select', 'reminder_settings');
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await user.click(soft);
+    await waitFor(() => expect(soft).toHaveAttribute('aria-pressed', 'true'));
+    await act(async () => db.release());
+    expect(soft).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // Keyboards report each digit: 22:01 is on the way to 22:15.
+  it('does not save a time that is still being typed on a keyboard', async () => {
+    const { db } = open();
+    const time = await screen.findByLabelText(/^Cierre de la noche/);
+    fireEvent.keyDown(time, { key: '1' });
+    fireEvent.change(time, { target: { value: '22:01' } });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1200)));
+    expect(calls(db, 'mandalas')).toHaveLength(0);
+    fireEvent.keyDown(time, { key: '5' });
+    fireEvent.change(time, { target: { value: '22:15' } });
+    fireEvent.keyDown(time, { key: 'Enter' });
+    await waitFor(() => expect(db.rows('mandalas')[0]!.reminder_time).toBe('22:15'));
+    expect(calls(db, 'mandalas')).toHaveLength(1);
+  });
+
+  it('saves a time chosen on the phone without leaving the field', async () => {
+    const { db } = open();
+    const time = await screen.findByLabelText(/^Cierre de la noche/);
+    fireEvent.change(time, { target: { value: '22:15' } });
+    await waitFor(() => expect(db.rows('mandalas')[0]!.reminder_time).toBe('22:15'));
+  });
+});
+
+it('keeps the tone buttons out of the rules of other screens', async () => {
+  const style = document.createElement('style');
+  // The real stylesheet: an imported one arrives empty in tests.
+  const fs = await vi.importActual<{ readFileSync: (path: string, encoding: 'utf8') => string }>('node:fs');
+  style.textContent = fs.readFileSync('src/styles/plan.css', 'utf8');
+  document.head.append(style);
+  try {
+    open();
+    for (const button of await screen.findAllByRole('button', { name: /^(Suave|Duro|Sin piedad)/ })) {
+      const lifted = [...style.sheet!.cssRules].filter(
+        (rule) => rule instanceof CSSStyleRule && rule.style.position === 'absolute' && button.matches(rule.selectorText),
+      );
+      expect(lifted).toEqual([]);
+    }
+  } finally {
+    style.remove();
+  }
 });

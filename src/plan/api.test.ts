@@ -7,7 +7,7 @@ describe('writes that reach no row', () => {
     ['update', 'areas', (api: ReturnType<typeof createPlanApi>) => api.updateArea('salud', 'X', 'casa')],
     ['update', 'year_plans', (api: ReturnType<typeof createPlanApi>) => api.saveCentralGoal('plan', 'X')],
     ['delete', 'objective_steps', (api: ReturnType<typeof createPlanApi>) => api.deleteStep('one')],
-    ['update', 'rewards', (api: ReturnType<typeof createPlanApi>) => api.removeReward('cafe')],
+    ['update', 'rewards', (api: ReturnType<typeof createPlanApi>) => api.updateReward('cafe', 'Un libro', 'libro', 300)],
   ] as const)('count as failures (%s %s)', async (verb, table, call) => {
     const db = createFakeDb(seedPlan());
     db.reachNothing(verb, table);

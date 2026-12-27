@@ -1,5 +1,5 @@
 // The pure parts of send-reminders: phrases, decisions and requests.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type Deps, type Device, handle, type VapidKeys } from '../functions/send-reminders/handler.ts';
 import { type Claim, compose, type HabitFacts, outcome, pushOptions } from '../functions/send-reminders/logic.ts';
 import { type Level, phrase, PHRASES, type Situation } from '../functions/send-reminders/phrases.ts';
@@ -66,6 +66,10 @@ describe('the phrases', () => {
         expect(text, `${level} ${situation}`).not.toMatch(new RegExp(pattern, 'iu'));
       }
     }
+  });
+
+  it('claim no more than the app knows', () => {
+    for (const { text } of all) expect(text).not.toMatch(/pasaron|callad|un d[ií]a en blanco/iu);
   });
 
   it('lower the tone to come back, also on the hard levels', () => {
@@ -152,6 +156,10 @@ describe('compose', () => {
     expect(compose(closing(0, [habit()]))).toMatchObject({ title: 'Salud', tag: 'closing-r', url: '' });
     const long = compose({ ...base, kind: 'habit', facts: habit({ title: 'a'.repeat(80) }) });
     expect(long.title).toHaveLength(40);
+  });
+
+  it('names the device record and the deadline, which the worker checks', () => {
+    expect(compose(closing(0, [habit()]))).toMatchObject({ device: 'd', expires_at: base.expires_at });
   });
 
   it('fills every slot', () => {
@@ -282,6 +290,39 @@ describe('the requests', () => {
     expect(log.pushed).toEqual([]);
     expect((await call(deps, { action: 'test', endpoint: own.endpoint }, user)).body).toEqual({ ok: true });
     expect(log.pushed).toEqual([own.endpoint]);
+  });
+
+  it('names them in a test notification too', async () => {
+    const notices: unknown[] = [];
+    const { deps } = fake({
+      push: async (_device, notice) => {
+        notices.push(notice);
+        return 'sent';
+      },
+    });
+    await call(deps, { action: 'test', endpoint: own.endpoint }, user);
+    expect(notices).toEqual([expect.objectContaining({ device: 'd', expires_at: '2027-03-10T12:10:00.000Z' })]);
+  });
+
+  it('logs the kind of failure and its code, never the message', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps } = fake({
+      claim: async () => {
+        throw Object.assign(new Error(`duplicate key ${base.endpoint}`), { name: 'DatabaseError', code: '23505' });
+      },
+    });
+    expect((await call(deps, { action: 'run' }, cron)).status).toBe(500);
+    const odd = fake({
+      claim: async () => {
+        throw Object.assign(new Error('secret'), { code: 'secret text with spaces' });
+      },
+    });
+    await call(odd.deps, { action: 'run' }, cron);
+    expect(logged.mock.calls).toEqual([
+      ['send-reminders:', 'DatabaseError', '23505'],
+      ['send-reminders:', 'Error', ''],
+    ]);
+    logged.mockRestore();
   });
 
   it('removes a device the push service no longer knows', async () => {

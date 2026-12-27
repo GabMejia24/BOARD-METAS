@@ -8,6 +8,7 @@ import type {
   ObjectiveSize,
   Plan,
   PlanData,
+  PointsPace,
   PointsItem,
   PointsWeek,
   Progress,
@@ -76,6 +77,9 @@ type ScheduleRow = {
 };
 type StepRow = { id: string; action_id: string; position: number; title: string; done: boolean };
 
+type RewardRow = Reward & { archived_at: string | null };
+type RedemptionRow = { id: string; reward_id: string; reward_name: string; cost: number; redeemed_at: string };
+
 type ProgressRow = {
   today: string;
   open_dates: string[];
@@ -139,8 +143,19 @@ const toProgress = (row: ProgressRow): Progress => ({
 /** The database writes times with seconds; the app works to the minute. */
 const toMinute = (time: string) => time.slice(0, 5);
 
+/** The server answers at most this many rows, so a list that long says nothing about what is missing. */
+const MAX_ROWS = 1000;
+
 /** Whether the tables and plan_progress, read apart, tell the same story. */
-function agree(mandalas: MandalaRow[], areas: AreaRow[], actions: ActionRow[], progress: ProgressRow) {
+function agree(
+  mandalas: MandalaRow[],
+  areas: AreaRow[],
+  actions: ActionRow[],
+  redemptions: RedemptionRow[],
+  progress: ProgressRow,
+) {
+  const spent = redemptions.reduce((sum, redemption) => sum + redemption.cost, 0);
+  if (redemptions.length < MAX_ROWS && spent !== progress.points.spent) return false;
   const known = new Set(mandalas.map((m) => m.id));
   const counted = new Set(progress.mandalas.map((m) => m.mandala_id));
   if (!areas.every((area) => known.has(area.mandala_id))) return false;
@@ -148,7 +163,7 @@ function agree(mandalas: MandalaRow[], areas: AreaRow[], actions: ActionRow[], p
   const habits = new Map(progress.habits.map((h) => [h.action_id, h]));
   const objectives = new Map(progress.objectives.map((o) => [o.action_id, o]));
   return (
-    habits.size + objectives.size === actions.length &&
+    (actions.length >= MAX_ROWS || habits.size + objectives.size === actions.length) &&
     actions.every((action) => {
       const archived = action.archived_at !== null;
       if (action.kind === 'habit') return habits.get(action.id)?.archived === archived;
@@ -163,6 +178,8 @@ const toPointsItem = (item: PointsItemRow): PointsItem => {
   const { action_id, ...rest } = item;
   return { ...rest, actionId: action_id };
 };
+
+const toReward = ({ id, name, icon, cost }: RewardRow): Reward => ({ id, name, icon, cost });
 
 const frequencyArgs = (frequency: Frequency) =>
   frequency.mode === 'days'
@@ -197,7 +214,6 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
   const loadProgress = async (planId: string) =>
     (await send(db.rpc('plan_progress', { p_plan: planId }))) as ProgressRow;
 
-  /** A change made elsewhere between the reads shows as a contradiction: one more try, then what came. */
   async function callReminders(body: { action: 'public_key' } | { action: 'test'; endpoint: string }) {
     // Unlike a query, a function call leaves at once, so this is checked before making it.
     if (!alive()) throw { code: '', message: 'cancelled' } satisfies ApiError;
@@ -212,9 +228,16 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     return data;
   }
 
+  /**
+   * A change made elsewhere between the reads shows as a contradiction: one more try, and if it
+   * persists the load fails, so the last good view stays on screen.
+   */
   async function load(year: number): Promise<PlanData> {
     const first = await readPlan(year);
-    return (first.consistent ? first : await readPlan(year)).data;
+    if (first.consistent) return first.data;
+    const second = await readPlan(year);
+    if (second.consistent) return second.data;
+    throw { code: '', message: 'inconsistent_read' } satisfies ApiError;
   }
 
   async function readPlan(year: number): Promise<{ data: PlanData; consistent: boolean }> {
@@ -235,12 +258,14 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         schedules: [],
         steps: [],
         rewards: [],
+        archivedRewards: [],
+        redemptions: [],
         progress: null,
       };
       return { data, consistent: true };
     }
 
-    const [mandalas, links, areas, actions, schedules, steps, rewards, progress] = await Promise.all([
+    const [mandalas, links, areas, actions, schedules, steps, rewards, redemptions, progress] = await Promise.all([
       rows<MandalaRow>(
         db
           .from('mandalas')
@@ -273,8 +298,16 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       rows<StepRow>(
         db.from('objective_steps').select('id, action_id, position, title, done').eq('plan_id', row.id).order('position'),
       ),
-      rows<Reward>(
-        db.from('rewards').select('id, name, icon, cost').eq('plan_id', row.id).is('archived_at', null).order('cost'),
+      rows<RewardRow>(
+        db.from('rewards').select('id, name, icon, cost, archived_at').eq('plan_id', row.id).order('cost'),
+      ),
+      rows<RedemptionRow>(
+        db
+          .from('redemptions')
+          .select('id, reward_id, reward_name, cost, redeemed_at')
+          .eq('plan_id', row.id)
+          .order('redeemed_at', { ascending: false })
+          .order('id', { ascending: false }),
       ),
       loadProgress(row.id),
     ]);
@@ -332,10 +365,18 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         }),
       ),
       steps: steps.map((s): Step => ({ id: s.id, actionId: s.action_id, position: s.position, title: s.title, done: s.done })),
-      rewards,
+      rewards: rewards.filter((r) => r.archived_at === null).map(toReward),
+      archivedRewards: rewards.filter((r) => r.archived_at !== null).map(toReward),
+      redemptions: redemptions.map((r) => ({
+        id: r.id,
+        rewardId: r.reward_id,
+        name: r.reward_name,
+        cost: r.cost,
+        redeemedAt: r.redeemed_at,
+      })),
       progress: toProgress(progress),
     };
-    return { data, consistent: agree(mandalas, areas, actions, progress) };
+    return { data, consistent: agree(mandalas, areas, actions, redemptions, progress) };
   }
 
   return {
@@ -526,9 +567,9 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
     sendTestReminder: async (endpoint: string) => {
       await callReminders({ action: 'test', endpoint });
     },
-    registerDevice: async (endpoint: string, p256dh: string, auth: string) => {
-      await send(db.rpc('register_device', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth }));
-    },
+    /** The id of the record, which every reminder sent to it names. */
+    registerDevice: async (endpoint: string, p256dh: string, auth: string) =>
+      (await send(db.rpc('register_device', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth }))) as string,
     removeDevice: async (endpoint: string) => {
       await send(db.rpc('remove_device', { p_endpoint: endpoint }));
     },
@@ -537,9 +578,30 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
 
     addReward: (planId: string, name: string, icon: string, cost: number) =>
       sendRows(db.from('rewards').insert({ plan_id: planId, name, icon, cost }).select('id')),
-    // Rewards are never deleted: redemptions point at them.
-    removeReward: (id: string) =>
-      sendRows(db.from('rewards').update({ archived_at: new Date().toISOString() }).eq('id', id).select('id')),
+    updateReward: (id: string, name: string, icon: string, cost: number) =>
+      sendRows(db.from('rewards').update({ name, icon, cost }).eq('id', id).select('id')),
+    archiveReward: async (id: string) => {
+      await send(db.rpc('archive_reward', { p_reward: id }));
+    },
+    restoreReward: async (id: string) => {
+      await send(db.rpc('restore_reward', { p_reward: id }));
+    },
+    /** Only one that was never redeemed. */
+    deleteReward: async (id: string) => {
+      await send(db.rpc('delete_unused_reward', { p_reward: id }));
+    },
+    /**
+     * `expectedCost` is what the person was shown. Sending the same `request` again returns the
+     * redemption already made, so a retry never charges twice.
+     */
+    redeemReward: async (rewardId: string, expectedCost: number, request: string) =>
+      (await send(
+        db.rpc('redeem_reward', { p_reward: rewardId, p_expected_cost: expectedCost, p_request: request }),
+      )) as string,
+    undoRedemption: async (id: string) => {
+      await send(db.rpc('undo_redemption', { p_redemption: id }));
+    },
+    loadPointsPace: async (planId: string) => (await send(db.rpc('points_pace', { p_plan: planId }))) as PointsPace,
   };
 }
 

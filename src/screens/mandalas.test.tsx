@@ -140,6 +140,20 @@ describe('archiving a mandala', () => {
     expect(db.rows('areas').find((a) => a.id === 'save')).toMatchObject({ archived_at: null });
   });
 
+  it('says why it cannot come back yet when that would take back spent points', async () => {
+    const { user, db } = open('/mandala/0?m=money');
+    await user.click(await findButton('Editar meta y visión'));
+    await user.click(sheet().getByRole('button', { name: 'Archivar este mandala' }));
+    await user.click(sheet().getByRole('button', { name: 'Archivar' }));
+    await noSheet();
+    await user.click(await findButton('Archivadas'));
+    db.fail('rpc', 'restore_mandala', { code: 'P0001', message: 'points_spent' });
+    await user.click(sheet().getByRole('button', { name: 'Recuperar el mandala Finanzas' }));
+    expect(await sheet().findByRole('alert')).toHaveTextContent(
+      'Este cambio te quitaría puntos que ya gastaste. Si es de esta semana, inténtalo desde el lunes.',
+    );
+  });
+
   it('is not offered for the only one', async () => {
     const { user } = open('/mandala/0', createFakeDb(seedPlan()));
     await user.click(await findButton('Editar meta y visión'));

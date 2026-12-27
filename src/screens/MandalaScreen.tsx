@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { APP_NAME, CURRENT_YEAR } from '@/lib/edition';
 import { Detail } from '@/plan/Detail';
 import { GuideInvite } from '@/plan/GuideInvite';
-import { activeAreas, activeMandalas, areaAt, GRID } from '@/plan/logic';
+import { actionsIn, activeAreas, activeMandalas, areaAt, GRID } from '@/plan/logic';
 import { MandalaBlock, type Selection, type TileHandlers } from '@/plan/MandalaBlock';
 import { PlanGate } from '@/plan/PlanGate';
 import { SheetHost } from '@/plan/SheetHost';
@@ -12,6 +12,17 @@ import type { Mandala as MandalaData, PlanData } from '@/plan/types';
 import { useSheet } from '@/plan/useSheet';
 import { Screen } from '@/screens/Screen';
 import { useWide } from '@/ui/useWide';
+
+/** Set on this device once any block has been touched. */
+const HINT_SEEN = 'mandala-block-touched';
+
+function hintSeen() {
+  try {
+    return localStorage.getItem(HINT_SEEN) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export function MandalaScreen() {
   const { bloque } = useParams();
@@ -67,6 +78,16 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
   // The block just left, so the whole mandala shrinks back from it.
   const [seen, setSeen] = useState<{ block: number | null; left: number | null }>({ block, left: null });
   if (seen.block !== block) setSeen({ block, left: seen.block });
+  const [touched, setTouched] = useState(hintSeen);
+
+  function touchBlock() {
+    setTouched(true);
+    try {
+      localStorage.setItem(HINT_SEEN, '1');
+    } catch {
+      // Without storage the hint only stays away until the app is opened again.
+    }
+  }
 
   useEffect(() => {
     // Between 900 and 1150 px the detail sits under the mandala, out of sight.
@@ -76,6 +97,7 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
   }, [picked]);
 
   if (!data.plan || !mandala) return <GuideInvite data={data} />;
+  const hinted = touched ? undefined : activeAreas(data, mandalaId).find((area) => actionsIn(data, area).length > 0);
   const editable = data.plan.status !== 'closed';
   const address = (path: string) => ({ pathname: path, search: location.search });
 
@@ -157,7 +179,8 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
               {GRID.map((b) => (
                 <Link
                   key={b}
-                  className="block-link"
+                  className={hinted?.position === b ? 'block-link hinted' : 'block-link'}
+                  onClick={touchBlock}
                   to={address(`/mandala/${b}`)}
                   state={{ zoomed: true }}
                   aria-label={blockName(data, mandalaId, b)}
@@ -166,7 +189,9 @@ function Mandala({ data, block }: { data: PlanData; block: number | null }) {
                 </Link>
               ))}
             </div>
-            <p className="note">Toca un bloque para verlo de cerca.</p>
+            <p className="note">
+              {hinted ? `Toca ${hinted.name} para ver sus acciones` : 'Toca un bloque para verlo de cerca.'}
+            </p>
             {archivedButton}
           </>
         ) : (

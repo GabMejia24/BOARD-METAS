@@ -5,7 +5,15 @@ import { deviceTimeZone, todayIn } from '@/plan/dates';
 import { errorMessage, NEEDS_CONNECTION, REFRESHED } from '@/plan/messages';
 import type { PlanData } from '@/plan/types';
 
-export type Result = { ok: true } | { ok: false; message: string };
+/** `code` is set when the server itself refused: 'P0001' is one of the app's own rules. */
+export type Result = { ok: true } | { ok: false; message: string; code?: string };
+
+export type RunOptions<T> = {
+  /** Applies an accepted change to what is shown when reading the plan again fails. */
+  confirmed?: (data: PlanData, value: T) => PlanData;
+  /** For a change the server can safely receive twice: it is sent even over old data. */
+  evenIfStale?: boolean;
+};
 
 type State =
   | { status: 'loading' }
@@ -17,7 +25,7 @@ type PlanContextValue = {
   state: State;
   reload: () => Promise<boolean>;
   /** Saves a change and reads the plan again. It never throws. */
-  run: (change: (api: PlanApi) => Promise<unknown>) => Promise<Result>;
+  run: <T>(change: (api: PlanApi) => Promise<T>, options?: RunOptions<T>) => Promise<Result>;
   /** A question to the server that changes nothing. */
   read: <T>(question: (api: PlanApi) => Promise<T>) => Promise<T>;
   /** Marks and unmarks at once on screen, and sends them behind, one after another. */
@@ -124,21 +132,26 @@ export function PlanProvider({ client, children }: { client: DataClient; childre
   }, [reload]);
 
   const run = useCallback(
-    async (change: (api: PlanApi) => Promise<unknown>): Promise<Result> => {
+    async <T,>(change: (api: PlanApi) => Promise<T>, { confirmed, evenIfStale }: RunOptions<T> = {}): Promise<Result> => {
       // Marks tapped before this change reach the server before it.
       await queue.current;
       // The change was decided on old data and could repeat something already saved:
       // read again, and let the person look before saving.
-      if (stale.current) {
+      if (stale.current && !evenIfStale) {
         return { ok: false, message: (await reload()) ? REFRESHED : NEEDS_CONNECTION };
       }
+      let value: T;
       try {
-        await change(api);
+        value = await change(api);
       } catch (error) {
         await reload();
-        return { ok: false, message: errorMessage(error) };
+        return { ok: false, message: errorMessage(error), code: (error as { code?: string } | null)?.code };
       }
-      await reload();
+      if (!(await reload()) && confirmed) {
+        setState((previous) =>
+          previous.status === 'ready' ? { ...previous, data: confirmed(previous.data, value) } : previous,
+        );
+      }
       return { ok: true };
     },
     [api, reload],

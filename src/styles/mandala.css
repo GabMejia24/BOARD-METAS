@@ -293,3 +293,17 @@ button.tile.area:focus-visible {
     overflow-y: auto;
   }
 }
+
+/* Points at the block to touch first, until one has been touched. */
+.block-link.hinted {
+  border-radius: var(--radius-nav);
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
+  animation: hint 1.6s var(--ease) 3;
+}
+
+@keyframes hint {
+  50% {
+    outline-color: transparent;
+  }
+}

@@ -15,6 +15,7 @@ export const FAKE_PUBLIC_KEY = 'BAECAwQF';
 
 const TABLES = [
   'vision', 'year_plans', 'mandalas', 'action_links', 'areas', 'actions', 'habit_schedules', 'habit_logs', 'objective_steps', 'rewards',
+  'redemptions',
   'reminder_settings', 'push_devices',
 ] as const;
 type Table = (typeof TABLES)[number];
@@ -28,15 +29,18 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
   const failures: { verb: Verb; target: string; reply: Reply; times: number }[] = [];
   const held: (() => void)[] = [];
   let holding: string | null = null;
+  let late: string | null = null;
   const settings = {
     today: '2026-12-26',
     nextMonday: '2027-01-04' as string | null,
-    spent: 0,
     history: [] as Row[],
+    pace: { weekly: 100, basis: 'recent' } as { weekly: number; basis: 'recent' | 'planned' },
     /** Changes what plan_progress answers, for what the fake does not work out. */
     adjust: null as ((progress: FakeProgress) => void) | null,
   };
   const pauses = new Map<string, { starts_on: string; ends_on: string }>();
+  /** `redeem_reward` requests already answered, kept even when the redemption is undone. */
+  const requests = new Map<string, { reward: unknown; redemption: string }>();
   let moments = 0;
   const moment = () => `2026-12-26T12:00:${String(++moments).padStart(2, '0')}Z`;
 
@@ -59,6 +63,11 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
         return { data: null, error: { code: 'P0001', message: error.message } };
       }
     };
+    if (late === `${verb} ${target}`) {
+      late = null;
+      const reply = run();
+      return new Promise((resolve) => held.push(() => resolve(reply)));
+    }
     if (holding === target) return new Promise((resolve) => held.push(() => resolve(run())));
     return Promise.resolve().then(run);
   }
@@ -76,7 +85,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     let verb: Verb = 'select';
     let payload: Row = {};
     let columns: string[] | null = null;
-    let sort: string | null = null;
+    const sorts: { key: string; way: 1 | -1 }[] = [];
     const filters: [string, unknown][] = [];
     const matches = (row: Row) => filters.every(([column, value]) => (row[column] ?? null) === value);
     const pick = (rows: Row[]) =>
@@ -86,10 +95,13 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       const rows = tables[table];
       if (verb === 'select') {
         const found = rows.filter(matches);
-        if (sort) {
-          const key = sort;
-          found.sort((a, b) => (a[key]! < b[key]! ? -1 : a[key]! > b[key]! ? 1 : 0));
-        }
+        found.sort((a, b) => {
+          for (const { key, way } of sorts) {
+            if (a[key]! < b[key]!) return -way;
+            if (a[key]! > b[key]!) return way;
+          }
+          return 0;
+        });
         return pick(found);
       }
       writes.push({ verb, target: table, payload });
@@ -165,8 +177,8 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
         filters.push([column, value]);
         return builder;
       },
-      order(column: string) {
-        sort = column;
+      order(column: string, { ascending = true } = {}) {
+        sorts.push({ key: column, way: ascending ? 1 : -1 });
         return builder;
       },
       then(resolve: (reply: Reply) => unknown, reject?: (reason: unknown) => unknown) {
@@ -229,6 +241,8 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     effective_from: from,
   });
 
+  const spentOn = (planId: unknown) =>
+    tables.redemptions.filter((r) => r.plan_id === planId).reduce((sum, r) => sum + Number(r.cost), 0);
   const now = (plan: Row) => todayIn((plan.timezone as string | null) ?? 'UTC');
   const planOf = (actionId: unknown) => find('year_plans', find('actions', actionId).plan_id);
   const isMarked = (actionId: unknown, date: unknown) =>
@@ -322,7 +336,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     const result: FakeProgress = {
       today,
       open_dates: openDates,
-      points: { balance: earned - settings.spent, earned, spent: settings.spent },
+      points: { balance: earned - spentOn(plan.id), earned, spent: spentOn(plan.id) },
       habits,
       objectives,
       areas,
@@ -347,6 +361,51 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
       tables.push_devices = tables.push_devices.filter((d) => d.endpoint !== args.p_endpoint);
     },
     plan_progress: (args) => progress(args.p_plan),
+    points_pace: () => settings.pace,
+    redeem_reward(args) {
+      const reward = find('rewards', args.p_reward);
+      const request = requests.get(args.p_request as string);
+      if (request) return request.reward === reward.id ? request.redemption : raise('request_reused');
+      const plan = find('year_plans', reward.plan_id);
+      if (plan.status !== 'active') raise('plan_not_active');
+      if (now(plan) < String(plan.starts_on)) raise('year_not_started');
+      if (reward.archived_at) raise('reward_archived');
+      if (args.p_expected_cost !== reward.cost) raise('cost_changed');
+      if (progress(plan.id).points.balance < Number(reward.cost)) raise('not_enough_points');
+      const row = {
+        id: id(),
+        plan_id: plan.id,
+        reward_id: reward.id,
+        reward_name: reward.name,
+        cost: reward.cost,
+        redeemed_at: new Date().toISOString(),
+      };
+      tables.redemptions.push(row);
+      requests.set(args.p_request as string, { reward: reward.id, redemption: row.id });
+      return row.id;
+    },
+    undo_redemption(args) {
+      const redemption = find('redemptions', args.p_redemption);
+      const plan = find('year_plans', redemption.plan_id);
+      const zone = (plan.timezone as string | null) ?? 'UTC';
+      if (todayIn(zone, new Date(String(redemption.redeemed_at))) !== now(plan)) raise('undo_too_late');
+      tables.redemptions = tables.redemptions.filter((r) => r !== redemption);
+    },
+    archive_reward(args) {
+      const reward = find('rewards', args.p_reward);
+      if (reward.archived_at) raise('reward_archived');
+      reward.archived_at = moment();
+    },
+    restore_reward(args) {
+      const reward = find('rewards', args.p_reward);
+      if (!reward.archived_at) raise('reward_not_archived');
+      reward.archived_at = null;
+    },
+    delete_unused_reward(args) {
+      const reward = find('rewards', args.p_reward);
+      if (tables.redemptions.some((r) => r.reward_id === reward.id)) raise('reward_has_history');
+      tables.rewards = tables.rewards.filter((r) => r !== reward);
+    },
     points_history: () => settings.history,
     mark_habit(args) {
       const plan = planOf(args.p_action);
@@ -557,7 +616,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     },
   };
 
-  const READS = ['plan_progress', 'points_history'];
+  const READS = ['plan_progress', 'points_history', 'points_pace'];
   const rpc = vi.fn((name: string, args: Row) =>
     answer('rpc', name, () => {
       if (!READS.includes(name)) writes.push({ verb: 'rpc', target: name, payload: args });
@@ -596,6 +655,10 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     /** Keeps the calls to a table or function unanswered until `release`. */
     hold(target: string) {
       holding = target;
+    },
+    /** Answers the next such call with what there is now, but only at `release`. */
+    holdReply(verb: Verb, target: string) {
+      late = `${verb} ${target}`;
     },
     release() {
       holding = null;

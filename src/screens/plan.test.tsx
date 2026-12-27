@@ -630,6 +630,26 @@ describe('mandala on a phone', () => {
     expect(button('Pintar la sala')).toBeInTheDocument();
   });
 
+  it.each([
+    ['archive_action', ['Correr'], 'Quitar', 'Archivar'],
+    ['pause_habit', ['Correr'], 'Pausar', 'Pausar'],
+    ['remove_area', ['Editar área'], 'Quitar esta área', 'Quitar área'],
+  ])('leaves everything as it was when %s would take back spent points', async (rpc, first, open_, confirm) => {
+    const db = createFakeDb(seedPlan({ status: 'active', timezone: 'UTC', starts_on: '2027-01-01' }));
+    db.fail('rpc', rpc, { code: 'P0001', message: 'points_spent' });
+    const { user } = open('/mandala/1', db);
+    for (const name of first) await user.click(await findButton(name));
+    await user.click(await findButton(open_));
+    if (rpc === 'pause_habit') await user.click(sheet().getByText('Sin fecha'));
+    await user.click(sheet().getByRole('button', { name: confirm }));
+    expect(await sheet().findByRole('alert')).toHaveTextContent(
+      'Este cambio te quitaría puntos que ya gastaste. Si es de esta semana, inténtalo desde el lunes.',
+    );
+    expect(db.rows('actions')[0]).toMatchObject({ area_id: 'salud' });
+    expect(db.rows('actions')[0]!.archived_at ?? null).toBeNull();
+    expect(db.rows('areas').find((a) => a.id === 'salud')!.archived_at ?? null).toBeNull();
+  });
+
   it('archives and restores to a free square', async () => {
     const db = createFakeDb(seedPlan());
     const { user } = open('/mandala/1', db);

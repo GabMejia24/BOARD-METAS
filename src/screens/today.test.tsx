@@ -110,7 +110,7 @@ describe('marking', () => {
   });
 
   it.each([
-    ['points_spent', 'Ya usaste esos puntos'],
+    ['points_spent', 'Este cambio te quitaría puntos que ya gastaste'],
     ['habit_paused', 'en pausa ese día'],
     ['day_not_scheduled', 'no toca este hábito'],
     ['day_not_open', 'ya no se puede marcar'],
@@ -235,7 +235,7 @@ describe('what Today shows', () => {
 
   it('opens the points and where they come from', async () => {
     const db = activeDb();
-    db.settings.spent = 300;
+    db.rows('redemptions').push({ plan_id: 'plan', id: 'used', reward_id: 'cafe', cost: 300 });
     db.settings.adjust = (p) => (p.points = { balance: 1340, earned: 1640, spent: 300 });
     db.settings.history = [
       {
@@ -428,7 +428,7 @@ describe('pauses and the habit detail', () => {
     expect(screen.getByText('Ganaste 150 puntos.')).toBeInTheDocument();
     db.fail('rpc', 'reopen_objective', { code: 'P0001', message: 'points_spent' });
     await user.click(button('Volver a pendiente'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ya usaste esos puntos');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este cambio te quitaría puntos');
     await user.click(button('Volver a pendiente'));
     expect(await screen.findByRole('button', { name: 'Dar por cumplido' })).toBeInTheDocument();
   });

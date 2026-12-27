@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlanApi } from '@/plan/api';
-import { usePlan } from '@/plan/PlanProvider';
+import { type RunOptions, usePlan } from '@/plan/PlanProvider';
 
 /** One save at a time, with its message. `done` runs only while the form is still on screen. */
 export function useSave() {
@@ -18,12 +18,12 @@ export function useSave() {
     };
   }, []);
 
-  async function save(change: (api: PlanApi) => Promise<unknown>, done?: () => void) {
+  async function save<T>(change: (api: PlanApi) => Promise<T>, done?: () => void, options?: RunOptions<T>) {
     if (locked.current) return false;
     locked.current = true;
     setBusy(true);
     setError('');
-    const result = await run(change);
+    const result = await run(change, options);
     locked.current = false;
     if (!mounted.current) return result.ok;
     setBusy(false);

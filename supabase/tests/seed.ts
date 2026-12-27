@@ -176,6 +176,9 @@ export async function seedDemo(db: PGlite, user: string): Promise<void> {
   await insert('habit_schedules', { ...own, action_id: old, mode: 'times', times: 2, effective_from: first });
   await insert('action_archives', { ...own, action_id: old, archived_at: at(first) });
 
+  // For the Premios screen: within reach, not yet, and one archived.
+  await insert('rewards', { ...own, name: 'Audífonos nuevos', icon: 'estrella', cost: 5000 });
+  await insert('rewards', { ...own, name: 'Helado', icon: 'olla', cost: 150, archived_at: at(first) });
   const reward = await insert('rewards', { ...own, name: 'Tarde de cine', icon: 'cine', cost: 300 });
   if (started) {
     await insert('redemptions', {
