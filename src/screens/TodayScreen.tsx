@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { useAuth } from '@/auth/AuthProvider';
 import { CURRENT_YEAR } from '@/lib/edition';
 import { addDays, daysBetween, deviceTimeZone, formatDay, formatWeekday, mondayOf, useToday } from '@/plan/dates';
 import { GuideInvite } from '@/plan/GuideInvite';
@@ -14,6 +15,8 @@ import {
   plural,
   streakWords,
 } from '@/plan/logic';
+import { BackupReminder } from '@/plan/BackupReminder';
+import { offlineView } from '@/plan/offline';
 import { PlanGate } from '@/plan/PlanGate';
 import { PointsButton } from '@/plan/PointsButton';
 import { markKey, usePlan } from '@/plan/PlanProvider';
@@ -23,6 +26,7 @@ import { type SheetRequest, useSheet } from '@/plan/useSheet';
 import { Screen } from '@/screens/Screen';
 import { iconName } from '@/ui/iconName';
 import { Seal } from '@/ui/Seal';
+import { useOnline } from '@/ui/useOnline';
 
 /** With more than one mandala, each thing says which is its own. */
 const mandalaName = (data: PlanData, action: Action) =>
@@ -37,9 +41,15 @@ const MAX_DOTS = 10;
 const SOON_DAYS = 14;
 
 export function TodayScreen() {
-  const { state } = usePlan();
-  const data = state.status === 'ready' ? state.data : null;
-  const deviceDay = useToday(data?.plan?.timezone ?? deviceTimeZone());
+  const { state, marks } = usePlan();
+  const { userId } = useAuth();
+  const online = useOnline();
+  const read = state.status === 'ready' ? state.data : null;
+  const deviceDay = useToday(read?.plan?.timezone ?? deviceTimeZone());
+  // Without the server, or once the day has changed since the reading, this device works out what it can.
+  const offline = !online || (state.status === 'ready' && state.offline);
+  const view = useMemo(() => read && offlineView(read, marks, deviceDay, offline), [read, marks, deviceDay, offline]);
+  const data = view?.data ?? null;
   const today = data?.progress?.today ?? deviceDay;
   const sheets = useSheet();
   const points = data?.progress?.points;
@@ -57,7 +67,11 @@ export function TodayScreen() {
       aside={
         // An empty one keeps the header arranged the same way while there are no points.
         points && started ? (
-          <PointsButton balance={points.balance} onClick={() => sheets.show({ type: 'points' })} />
+          <PointsButton
+            balance={points.balance}
+            estimated={view!.estimated}
+            onClick={() => sheets.show({ type: 'points' })}
+          />
         ) : (
           <span />
         )
@@ -66,8 +80,10 @@ export function TodayScreen() {
       <PlanGate>
         {(loaded) => (
           <>
-            <Today data={loaded} show={sheets.show} />
-            <CloseYearLink data={loaded} />
+            <Today data={data ?? loaded} show={sheets.show} />
+            <CloseYearLink data={data ?? loaded} />
+            <BackupReminder data={loaded} userId={userId!} />
+            {/* Sheets confirm things with the server's figures, never with the estimate. */}
             <SheetHost data={loaded} {...sheets} />
           </>
         )}

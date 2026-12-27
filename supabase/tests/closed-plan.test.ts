@@ -30,7 +30,7 @@ describe('a closed year', () => {
     const { db, data } = context();
     await close(db, data.a.plan);
     const tables = await yearTables(db);
-    expect(tables).toHaveLength(13);
+    expect(tables).toHaveLength(14);
     for (const table of tables) {
       const where = `where plan_id = '${data.a.plan}'`;
       for (const sql of [

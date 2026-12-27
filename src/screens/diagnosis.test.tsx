@@ -44,7 +44,7 @@ describe('the progress of the day', () => {
     const run = await habit('Correr');
     expect(screen.getByText('0 de 3 hábitos')).toBeInTheDocument();
     expect(screen.getByText('Te quedan 3 para completar el día')).toBeInTheDocument();
-    db.hold('mark_habit');
+    db.hold('sync_mark');
     await user.click(run);
     expect(screen.getByText('1 de 3 hábitos')).toBeInTheDocument();
     expect(document.querySelectorAll('.day-head + .dots i.on')).toHaveLength(1);

@@ -2,6 +2,7 @@ import type { AuthChangeEvent, Session, SupabaseClient } from '@supabase/supabas
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIRM_EMAIL, isOffline, newPasswordMessage, NOT_CHANGED, OFFLINE, RESET_SENT, signInMessage, signUpMessage } from '@/auth/messages';
 import type { SessionGuard } from '@/auth/sessionGuard';
+import { clearAccount } from '@/offline/deviceStore';
 import { forgetDevice, noteAccount } from '@/push/device';
 import { appUrl } from '@/lib/appUrl';
 
@@ -88,7 +89,14 @@ type Props = {
 };
 
 export function AuthProvider({ client, recoveryLink = false, failedLink = false, sessions, children }: Props) {
-  const [state, setState] = useState<State>({ status: 'loading' });
+  const [state, setState] = useState<State>(() => {
+    // Refreshing an expired access takes a network and, without one, a long time to fail:
+    // the account on this device is shown at once, and the client's answer corrects it.
+    const kept = recoveryLink ? null : sessions.kept();
+    return kept && (kept.expired || !navigator.onLine)
+      ? { status: 'signedIn', userId: kept.userId }
+      : { status: 'loading' };
+  });
   const { status } = state;
   // Read by the actions, which outlive a render.
   const stateRef = useRef(state);
@@ -105,6 +113,15 @@ export function AuthProvider({ client, recoveryLink = false, failedLink = false,
       const { data } = client.auth.onAuthStateChange((event, session) => {
         // A session that is being signed out must not bring the app back.
         if (session && sessions.isSignedOut(session)) return;
+        // Unable to refresh, the client reports no session although it keeps it stored.
+        const kept = !session && event !== 'SIGNED_OUT' ? sessions.kept() : null;
+        if (kept) {
+          noteAccount(kept.userId);
+          setState((previous) =>
+            previous.userId === kept.userId ? previous : { status: 'signedIn', userId: kept.userId },
+          );
+          return;
+        }
         noteAccount(session?.user.id);
         const before = stateRef.current;
         const takenOver = before.status === 'recovering' && session !== null && session.user.id !== before.userId;
@@ -171,6 +188,7 @@ export function AuthProvider({ client, recoveryLink = false, failedLink = false,
           if (error) throw error;
         };
         void forgetDevice({ removeDevice }, leaving);
+        if (leaving) clearAccount(leaving);
         setState({ status: 'signedOut' });
         setLinkError(false);
         setAccountChanged(false);

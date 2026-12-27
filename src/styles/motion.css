@@ -201,3 +201,19 @@ button.choice:active,
 .nav a:active {
   opacity: 0.6;
 }
+
+/* A completed area: its seals light up one after another, spiralling into the centre, once. */
+.block.lighting .cell {
+  animation: light 0.5s var(--ease) backwards;
+  animation-delay: calc((var(--turn) - 1) * 90ms);
+}
+
+@keyframes light {
+  from {
+    opacity: 0.15;
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+}

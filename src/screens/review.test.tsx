@@ -45,13 +45,13 @@ afterEach(() => {
 it('falls back to what the server accepted when a later tap and the reading fail', async () => {
   const { db, user } = open('/');
   const run = await findButton(/^Correr/);
-  db.hold('mark_habit');
-  db.fail('rpc', 'unmark_habit');
-  db.fail('select', 'year_plans');
+  db.fail('select', 'year_plans', { code: '', message: 'timeout' });
   await user.click(run);
-  await user.click(run);
-  await act(async () => db.release());
   expect(await screen.findByText(/datos antiguos/)).toBeInTheDocument();
+  db.fail('rpc', 'sync_mark', { code: 'P0001', message: 'habit_paused' });
+  db.fail('select', 'year_plans', { code: '', message: 'timeout' });
+  await user.click(run);
+  await screen.findByRole('alert');
   expect(db.rows('habit_logs')).toHaveLength(1);
   expect(run).toHaveAttribute('aria-pressed', 'true');
 });

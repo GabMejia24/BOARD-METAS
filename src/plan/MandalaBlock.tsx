@@ -1,5 +1,7 @@
+import type { CSSProperties } from 'react';
 import { CURRENT_YEAR } from '@/lib/edition';
 import { actionAt, areaAt, barRatio, GRID, inkLevel, percent, SQUARE_NAMES } from '@/plan/logic';
+import { useLightOnce } from '@/plan/useLightOnce';
 import type { Action, Mandala, PlanData } from '@/plan/types';
 import { Icon } from '@/ui/icons';
 import { iconName } from '@/ui/iconName';
@@ -38,6 +40,9 @@ function Meter({ ratio }: { ratio: number | null | undefined }) {
 
 export function MandalaBlock({ data, mandala, block, mini = false, selected, handlers }: Props) {
   const editable = data.plan?.status !== 'closed';
+  const around = block === 0 ? undefined : areaAt(data, mandala.id, block);
+  const completed = data.progress?.areas.some((a) => a.areaId === around?.id && a.complete) ?? false;
+  const lighting = useLightOnce(completed && !mini ? around!.id : null);
 
   function cell(square: number) {
     // Centre of the whole mandala.
@@ -155,9 +160,10 @@ export function MandalaBlock({ data, mandala, block, mini = false, selected, han
   }
 
   return (
-    <div className="block">
+    <div className={lighting ? 'block lighting' : 'block'}>
       {GRID.map((square) => (
-        <div className="cell" key={square}>
+        // Its turn in a spiral that ends in the centre.
+        <div className="cell" key={square} style={lighting ? ({ '--turn': square || 9 } as CSSProperties) : undefined}>
           {cell(square)}
         </div>
       ))}

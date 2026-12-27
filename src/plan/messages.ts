@@ -2,6 +2,8 @@ import type { ApiError } from '@/plan/api';
 
 export const NEEDS_CONNECTION = 'Necesitas conexión para guardar cambios.';
 export const LOAD_FAILED = 'No se pudo cargar tu plan. Revisa tu conexión y vuelve a intentarlo.';
+export const NOT_SAVED_ON_DEVICE =
+  'Este dispositivo no deja guardar. Si cierras la app antes de que se envíe, la marca se pierde.';
 export const REFRESHED = 'Actualizamos tu plan. Revísalo y vuelve a guardar.';
 const UNKNOWN = 'No se pudo guardar. Inténtalo de nuevo en un momento.';
 
@@ -55,6 +57,10 @@ const MESSAGES: Record<string, string> = {
   mandala_not_archived: 'Ese mandala ya está activo. No hace falta recuperarlo.',
   invalid_device: 'Este dispositivo no se pudo registrar para las notificaciones.',
   device_limit: 'Ya hay 10 dispositivos con notificaciones. Apágalas en uno para encenderlas aquí.',
+  mark_too_old: 'Pasaron más de 14 días, así que ya no se puede guardar.',
+  invalid_moment: 'La hora de este dispositivo no cuadra. Revísala y vuelve a marcar.',
+  op_reused: UNKNOWN,
+  invalid_request: UNKNOWN,
   action_has_history: 'Esta acción ya tiene registros, así que no se borra. Puedes archivarla.',
 };
 
@@ -63,6 +69,10 @@ export function isConnectionError(error: unknown) {
   const message = (error as Partial<ApiError> | null)?.message ?? '';
   return /fetch|network|load failed/i.test(message);
 }
+
+/** Why the server refused a mark, whenever it is read. */
+export const refusalMessage = (reason: string | undefined) =>
+  reason && Object.hasOwn(MESSAGES, reason) ? MESSAGES[reason]! : UNKNOWN;
 
 export function errorMessage(error: unknown): string {
   if (isConnectionError(error)) return NEEDS_CONNECTION;

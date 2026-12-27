@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import type { AuthLink } from '@/auth/authLink';
 import { AuthProvider, type Client, useAuth } from '@/auth/AuthProvider';
@@ -50,8 +50,17 @@ function ConnectedApp({ url, client, link, sessions, allowSignup = false }: Conn
   );
 }
 
-function Screens({ client, allowSignup }: { client: DataClient; allowSignup: boolean }) {
+function Screens({ client, allowSignup }: { client: Client & DataClient; allowSignup: boolean }) {
   const { status, userId } = useAuth();
+  /** Whether requests would go out as this account right now. Without a network they would not. */
+  const signedIn = useCallback(async () => {
+    try {
+      const { data } = await client.auth.getSession();
+      return data.session?.user.id === userId;
+    } catch {
+      return false;
+    }
+  }, [client, userId]);
 
   if (status === 'loading') {
     return (
@@ -65,7 +74,7 @@ function Screens({ client, allowSignup }: { client: DataClient; allowSignup: boo
 
   // Keyed by account, so nothing of one person's plan reaches the next.
   return (
-    <PlanProvider key={userId} client={client}>
+    <PlanProvider key={userId} client={client} userId={userId!} signedIn={signedIn}>
       <ReminderLinks />
       <Routes>
         <Route element={<Shell />}>

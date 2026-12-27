@@ -35,7 +35,10 @@ export function createSafeStorage(open: () => Storage = () => window.localStorag
 
 export type SafeStorage = ReturnType<typeof createSafeStorage>;
 
-type Tokens = { access_token?: string; refresh_token?: string };
+type Tokens = { access_token?: string; refresh_token?: string; expires_at?: number; user?: { id?: string } };
+
+/** The client's own margin: from here on it refreshes before using a token. */
+const EXPIRY_MARGIN_MS = 90_000;
 
 /** A short, one-way fingerprint (FNV-1a), for when the token names no session. */
 function hash(text: string): string {
@@ -84,6 +87,16 @@ export function createSessionGuard(storage: SafeStorage, storageKey: string) {
 
   return {
     isSignedOut,
+    /**
+     * Who the stored session belongs to, unless it was signed out. The client removes it when
+     * the server rejects it, not when the network fails, so it stands while there is none.
+     */
+    kept(): { userId: string; expired: boolean } | null {
+      const session = stored();
+      const userId = session?.user?.id;
+      if (!session?.refresh_token || !userId || isSignedOut(session)) return null;
+      return { userId, expired: (session.expires_at ?? 0) * 1000 - Date.now() < EXPIRY_MARGIN_MS };
+    },
     /** Returns the access token that was stored, so the server can still revoke it. */
     beginSignOut(): string | null {
       const session = stored();

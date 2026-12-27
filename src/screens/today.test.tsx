@@ -6,7 +6,6 @@ import { createFakeAuth, session } from '@/test/fakeAuth';
 import { createFakeDb, type FakeDb, seedPlan } from '@/test/fakeDb';
 
 const config = { ok: true, url: 'https://example.supabase.co', key: 'test-key' } as const;
-const NEEDS_CONNECTION = 'Necesitas conexión para guardar cambios.';
 
 /** An active year, a Mon-Wed-Fri habit, a 3 times a week habit and an objective due on March 1. */
 function activeDb() {
@@ -55,14 +54,21 @@ describe('marking', () => {
     const { user } = open('/', db);
     const run = await habit('Correr');
     expect(button(/puntos/)).toHaveTextContent('0 puntos');
-    db.hold('mark_habit');
+    db.hold('sync_mark');
     await user.click(run);
     expect(run).toHaveAttribute('aria-pressed', 'true');
     expect(run.querySelector('.stamping')).not.toBeNull();
     expect(button(/puntos/)).toHaveTextContent('0 puntos');
     await act(async () => db.release());
     await waitFor(() => expect(button(/puntos/)).toHaveTextContent('10 puntos'));
-    expect(calls(db, 'mark_habit')[0]?.payload).toEqual({ p_action: 'run', p_date: '2027-03-10' });
+    expect(calls(db, 'sync_mark')[0]?.payload).toEqual({
+      p_op: expect.any(String),
+      p_action: 'run',
+      p_date: '2027-03-10',
+      p_marked: true,
+      p_seconds_ago: expect.any(Number),
+      p_after: null,
+    });
     expect(run).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -70,26 +76,28 @@ describe('marking', () => {
     const db = activeDb();
     const { user } = open('/', db);
     const run = await habit('Correr');
-    db.hold('mark_habit');
+    db.hold('sync_mark');
     await user.click(run);
     await user.click(run);
     expect(run).toHaveAttribute('aria-pressed', 'false');
     // The second call waits for the first one.
-    expect(calls(db, 'unmark_habit')).toHaveLength(0);
+    await waitFor(() => expect(calls(db, 'sync_mark')).toHaveLength(0));
     await act(async () => db.release());
-    await waitFor(() => expect(calls(db, 'unmark_habit')).toHaveLength(1));
-    expect(db.writes.map((w) => w.target)).toEqual(['mark_habit', 'unmark_habit']);
+    await waitFor(() => expect(calls(db, 'sync_mark')).toHaveLength(2));
+    const [first, second] = calls(db, 'sync_mark').map((w) => w.payload as Record<string, unknown>);
+    expect([first!.p_marked, second!.p_marked]).toEqual([true, false]);
+    expect(second!.p_after).toBe(first!.p_op);
     expect(run).toHaveAttribute('aria-pressed', 'false');
     expect(marked(db)).toEqual([]);
   });
 
-  it('goes back and says why when it fails', async () => {
+  it('goes back and says why when the server refuses it', async () => {
     const db = activeDb();
     const { user } = open('/', db);
     const run = await habit('Correr');
-    db.fail('rpc', 'mark_habit');
+    db.fail('rpc', 'sync_mark', { code: 'P0001', message: 'habit_paused' });
     await user.click(run);
-    expect(await screen.findByRole('alert')).toHaveTextContent(NEEDS_CONNECTION);
+    expect(await screen.findByRole('alert')).toHaveTextContent('en pausa ese día');
     expect(run).toHaveAttribute('aria-pressed', 'false');
     await user.click(button('Cerrar aviso'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -99,12 +107,12 @@ describe('marking', () => {
     const db = activeDb();
     const { user } = open('/', db);
     const run = await habit('Correr');
-    db.hold('mark_habit');
-    db.fail('rpc', 'mark_habit');
+    db.hold('sync_mark');
+    db.fail('rpc', 'sync_mark', { code: 'P0001', message: 'habit_paused' });
     await user.click(run);
     await user.click(run);
     await act(async () => db.release());
-    await waitFor(() => expect(calls(db, 'unmark_habit')).toHaveLength(1));
+    await waitFor(() => expect(calls(db, 'sync_mark')).toHaveLength(1));
     expect(run).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -118,7 +126,7 @@ describe('marking', () => {
     const db = activeDb();
     const { user } = open('/', db);
     const run = await habit('Correr');
-    db.fail('rpc', 'mark_habit', { code: 'P0001', message: code });
+    db.fail('rpc', 'sync_mark', { code: 'P0001', message: code });
     await user.click(run);
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
   });
@@ -156,7 +164,7 @@ describe('marking', () => {
     const { user } = open('/mandala/1', db);
     await screen.findByRole('button', { name: 'Correr' });
     await user.click(screen.getByRole('link', { name: 'Hoy' }));
-    db.hold('mark_habit');
+    db.hold('sync_mark');
     await user.click(await habit('Correr'));
     await user.click(screen.getByRole('link', { name: 'Mandala' }));
     await user.click(await screen.findByRole('link', { name: 'Ampliar Salud' }));
@@ -167,7 +175,7 @@ describe('marking', () => {
     expect(calls(db, 'pause_habit')).toHaveLength(0);
     await act(async () => db.release());
     await noSheet();
-    expect(db.writes.map((w) => w.target)).toEqual(['mark_habit', 'pause_habit']);
+    expect(db.writes.map((w) => w.target)).toEqual(['sync_mark', 'pause_habit']);
   });
 });
 

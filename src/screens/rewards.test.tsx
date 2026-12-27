@@ -162,7 +162,7 @@ describe('redeeming', () => {
     db.fail('rpc', 'plan_progress');
     await user.click(sheet().getByRole('button', { name: 'Canjear' }));
     await noSheet();
-    expect(await screen.findByText(/No se pudo actualizar/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sin conexión\. Datos del/)).toBeInTheDocument();
     await waitFor(() => expect(balance()).toBe('100 puntos'));
     expect(redeemedList()).toBeInTheDocument();
   });
@@ -195,7 +195,7 @@ describe('redeeming', () => {
   it('needs a connection', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     open();
-    expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+    expect(await screen.findByText(/para canjear o cambiarlos necesitas conexión/)).toBeInTheDocument();
     expect(button('Canjear Un café favorito')).toBeDisabled();
     online.mockRestore();
   });

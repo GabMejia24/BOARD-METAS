@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { CURRENT_YEAR } from '@/lib/edition';
+import { COPY_SENT } from '@/plan/backup';
 import { formatDay } from '@/plan/dates';
 import { ErrorText } from '@/plan/fields';
-import { formatNumber } from '@/plan/logic';
+import { formatNumber, plural } from '@/plan/logic';
+import { usePlan } from '@/plan/PlanProvider';
 import type { PlanData } from '@/plan/types';
+import { useBackup } from '@/plan/useBackup';
 import { useDrafts } from '@/plan/useDraft';
 import { useSave } from '@/plan/useSave';
 import { useYearSummary } from '@/plan/useYearSummary';
@@ -24,6 +27,13 @@ export function CloseYearSheet({ data, onClose }: { data: PlanData; onClose: () 
   const [asked, setAsked] = useState<number | null>(null);
   const changed = asked !== null && summary !== null && asked !== balance;
   const closed = data.plan!.status === 'closed';
+  // Marks still on this device would be lost: a closed year takes none.
+  const { ops, sendMarks, marksLeft } = usePlan();
+  const pending = ops.filter((op) => op.status === 'pending').length;
+  const refused = ops.filter((op) => op.status === 'rejected').length;
+  const backup = useBackup();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => void sendMarks(), [sendMarks]);
 
   // Closed here or on another device, there is nothing left to confirm.
   useEffect(() => {
@@ -32,10 +42,20 @@ export function CloseYearSheet({ data, onClose }: { data: PlanData; onClose: () 
 
   function close() {
     setAsked(balance);
-    void save((api) => api.closeYear(data.plan!.id, balance), undefined, {
-      // Accepted: shown closed even if reading the plan again fails.
-      confirmed: (current) => ({ ...current, plan: { ...current.plan!, status: 'closed' } }),
-    });
+    // Saving sends the marks first. The device is asked again right before closing, since another
+    // tab can have left one that the button did not know about.
+    void save(
+      async (api) => {
+        if (marksLeft()) return false;
+        await api.closeYear(data.plan!.id, balance);
+        return true;
+      },
+      undefined,
+      {
+        // Accepted: shown closed even if reading the plan again fails.
+        confirmed: (current, done) => (done ? { ...current, plan: { ...current.plan!, status: 'closed' } } : current),
+      },
+    );
   }
 
   return (
@@ -70,6 +90,18 @@ export function CloseYearSheet({ data, onClose }: { data: PlanData; onClose: () 
         </p>
         <p>Antes, abre la app en tu otro dispositivo para que no quede nada sin guardar.</p>
         {!online && <p className="muted">Sin conexión. Para cerrar el año necesitas conexión.</p>}
+        {pending > 0 && (
+          <p className="callout" role="status">
+            Hay {plural(pending, 'marca', 'marcas')} sin enviar en este dispositivo. Espera a que se{' '}
+            {pending === 1 ? 'guarde' : 'guarden'} antes de cerrar.
+          </p>
+        )}
+        {refused > 0 && (
+          <p className="callout" role="status">
+            Hay {plural(refused, 'marca que no se guardó', 'marcas que no se guardaron')}. Toca «Requiere atención», revísalas
+            y pulsa «Entendido» antes de cerrar.
+          </p>
+        )}
         {changed && (
           <p className="callout" role="alert">
             Tus puntos cambiaron: ahora son {formatNumber(balance)}. Confirma otra vez.
@@ -86,10 +118,21 @@ export function CloseYearSheet({ data, onClose }: { data: PlanData; onClose: () 
             </Link>
           </div>
         ))}
+        <p>Guarda antes una copia de tus datos. Contiene tus metas: que quede en un lugar tuyo.</p>
+        <ErrorText>{backup.error}</ErrorText>
+        <button
+          className="button secondary large"
+          type="button"
+          disabled={backup.busy || !online}
+          onClick={() => void backup.download().then(() => setCopied(true))}
+        >
+          {backup.busy ? 'Descargando' : 'Descargar copia'}
+        </button>
+        {copied && !backup.error && !backup.busy && <p role="status">{COPY_SENT}</p>}
         <button
           className="button large"
           type="button"
-          disabled={busy || !online || !fresh || unsaved.length > 0}
+          disabled={busy || !online || !fresh || unsaved.length > 0 || pending > 0 || refused > 0}
           onClick={close}
         >
           {busy ? 'Cerrando' : `Cerrar ${CURRENT_YEAR} para siempre`}

@@ -199,6 +199,15 @@ export async function seedAccounts(db: PGlite): Promise<{ a: Year; b: Year }> {
       kind: 'habit',
       ref: year.habit,
     });
+    // These two are newer too.
+    await insert(db, 'habit_mark_changes', {
+      user_id: user,
+      plan_id: year.plan,
+      action_id: year.habit,
+      log_date: '2027-01-02',
+      changed_at: '2027-01-02T12:00:00Z',
+    });
+    await insert(db, 'account_backups', { user_id: user, backed_up_at: '2027-01-02T12:00:00Z' });
     years.push(year);
   }
   await db.query("insert into public.push_config (public_key, private_key) values ('publica', 'privada')");

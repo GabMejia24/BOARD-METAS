@@ -155,7 +155,7 @@ describe('states', () => {
   it('cannot save without a connection', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     open();
-    expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sin conexión\. Para/)).toBeInTheDocument();
     await findBox('¿Qué funcionó?');
     expect(saveButton()).toBeDisabled();
     online.mockRestore();
@@ -247,7 +247,7 @@ describe('the three questions', () => {
     await user.type(await findBox('¿Qué funcionó?'), 'Caminar');
     db.fail('rpc', 'plan_progress');
     await user.click(saveButton());
-    expect(await screen.findByText(/No se pudo actualizar/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sin conexión\. Datos del/)).toBeInTheDocument();
     expect(box('¿Qué funcionó?')).toHaveValue('Caminar');
   });
 

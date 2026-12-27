@@ -58,7 +58,7 @@ describe('loading', () => {
     await screen.findByText('Correr');
     db.fail('select', 'actions');
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(await screen.findByText(/Puede que veas datos antiguos/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sin conexión\. Datos del/)).toBeInTheDocument();
     expect(screen.getByText('Correr')).toBeInTheDocument();
   });
 
@@ -345,7 +345,7 @@ describe('guide', () => {
     await findButton(/Un libro nuevo/);
     db.fail('select', 'rewards');
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    await screen.findByText(/datos antiguos/);
+    await screen.findByText(/Sin conexión\. Datos del/);
     await user.click(button(/Un libro nuevo/));
     expect(await screen.findByRole('alert')).toHaveTextContent('Actualizamos tu plan. Revísalo y vuelve a guardar.');
     expect(calls(db, 'rewards')).toHaveLength(0);

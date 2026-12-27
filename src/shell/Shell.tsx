@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { BAD_LINK, NOT_CHANGED } from '@/auth/messages';
 import { usePlan } from '@/plan/PlanProvider';
+import { SyncIndicator } from '@/plan/SyncIndicator';
 import { Icon, type IconName } from '@/ui/icons';
 
 const SECTIONS: { to: string; label: string; icon: IconName }[] = [
@@ -62,6 +63,7 @@ export function Shell() {
             </button>
           </div>
         )}
+        <SyncIndicator />
         <div className="page" key={section}>
           <Outlet />
         </div>

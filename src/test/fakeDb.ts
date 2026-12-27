@@ -40,7 +40,12 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     /** The same for week_review and year_summary. */
     adjustWeek: null as ((week: FakeWeek) => void) | null,
     adjustYear: null as ((summary: FakeSummary) => void) | null,
+    lastBackup: null as string | null,
   };
+  /** `sync_mark` operations applied or superseded, so sending one again changes nothing. */
+  const operations = new Map<string, { asked: string; result: string }>();
+  /** When each habit and day last changed, and by which operation. */
+  const changes = new Map<string, { at: number; op: string | null }>();
   const pauses = new Map<string, { starts_on: string; ends_on: string }>();
   /** `redeem_reward` requests already answered, kept even when the redemption is undone. */
   const requests = new Map<string, { reward: unknown; redemption: string }>();
@@ -459,7 +464,58 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     return result;
   }
 
+  function setMark(actionId: unknown, date: unknown, marked: boolean) {
+    const plan = planOf(actionId);
+    if (!marked) tables.habit_logs = tables.habit_logs.filter((l) => l.action_id !== actionId || l.day !== date);
+    else if (!isMarked(actionId, date)) tables.habit_logs.push({ plan_id: plan.id, action_id: actionId, day: date });
+  }
+
+  /** The contract of 0008: the moment of the tap decides the day, and the order between devices. */
+  function syncMark(args: Row) {
+    const seconds = args.p_seconds_ago as number;
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) raise('invalid_moment');
+    if (seconds > 14 * 86_400) raise('mark_too_old');
+    const asked = JSON.stringify([args.p_action, args.p_date, args.p_marked]);
+    const sent = operations.get(args.p_op as string);
+    if (sent) return sent.asked === asked ? sent.result : raise('op_reused');
+    const plan = planOf(args.p_action);
+    if (plan.status !== 'active') raise(plan.status === 'closed' ? 'plan_closed' : 'plan_not_active');
+    const moment = Date.now() - seconds * 1000;
+    // Before the activation there was nothing to touch.
+    if (plan.activated_at && moment < Date.parse(plan.activated_at as string)) raise('day_not_open');
+    const day = todayIn((plan.timezone as string | null) ?? 'UTC', new Date(moment));
+    const open = [day, addDays(day, -1), ...progress(plan.id).open_dates];
+    if (!open.includes(args.p_date as string)) raise('day_not_open');
+    const key = `${String(args.p_action)}|${String(args.p_date)}`;
+    const last = changes.get(key);
+    const after = args.p_after != null && args.p_after === last?.op;
+    let result = 'applied';
+    if (last && !after && moment < last.at) result = 'superseded';
+    else {
+      setMark(args.p_action, args.p_date, args.p_marked as boolean);
+      changes.set(key, { at: moment, op: args.p_op as string });
+    }
+    operations.set(args.p_op as string, { asked, result });
+    return result;
+  }
+
   const functions: Record<string, (args: Row) => unknown> = {
+    sync_mark: syncMark,
+    export_backup: () => ({
+      format: 'mi-plan',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      tables: Object.fromEntries(
+        Object.entries(tables)
+          .filter(([name]) => name !== 'push_devices')
+          // The fake's one name that differs from the real table.
+          .map(([name, rows]) => [name === 'week_reviews' ? 'weekly_reviews' : name, rows]),
+      ),
+    }),
+    note_backup: () => {
+      settings.lastBackup = new Date().toISOString();
+    },
+    last_backup: () => settings.lastBackup,
     week_review: weekReview,
     save_review(args) {
       const { plan, week } = weeks(args.p_plan, args.p_week);
@@ -540,13 +596,12 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     },
     points_history: () => settings.history,
     mark_habit(args) {
-      const plan = planOf(args.p_action);
-      if (!isMarked(args.p_action, args.p_date)) {
-        tables.habit_logs.push({ plan_id: plan.id, action_id: args.p_action, day: args.p_date });
-      }
+      setMark(args.p_action, args.p_date, true);
+      changes.set(`${String(args.p_action)}|${String(args.p_date)}`, { at: Date.now(), op: null });
     },
     unmark_habit(args) {
-      tables.habit_logs = tables.habit_logs.filter((l) => l.action_id !== args.p_action || l.day !== args.p_date);
+      setMark(args.p_action, args.p_date, false);
+      changes.set(`${String(args.p_action)}|${String(args.p_date)}`, { at: Date.now(), op: null });
     },
     complete_objective(args) {
       const action = find('actions', args.p_action);
@@ -748,7 +803,15 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     },
   };
 
-  const READS = ['plan_progress', 'points_history', 'points_pace', 'week_review', 'year_summary'];
+  const READS = [
+    'plan_progress',
+    'points_history',
+    'points_pace',
+    'week_review',
+    'year_summary',
+    'export_backup',
+    'last_backup',
+  ];
   const rpc = vi.fn((name: string, args: Row) =>
     answer('rpc', name, () => {
       if (!READS.includes(name)) writes.push({ verb: 'rpc', target: name, payload: args });

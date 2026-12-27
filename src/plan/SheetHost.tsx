@@ -33,7 +33,8 @@ export function SheetHost({ data, sheet, show, close }: Props) {
   const closing = useRef(false);
   if (sheet?.type !== 'closeYear') closing.current = false;
   else if (data.plan?.status === 'active') closing.current = true;
-  if (!sheet) return null;
+  // The one of the marks belongs to the frame around the screens.
+  if (!sheet || sheet.type === 'sync') return null;
   if (sheet.type === 'closeYear') {
     if (!closing.current || !data.plan) return null;
   }
@@ -115,6 +116,8 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
       return <ArchivedRewardsSheet data={data} onClose={close} />;
     case 'points':
       return <PointsSheet data={data} onClose={close} />;
+    case 'sync':
+      return null;
     case 'closeYear':
       return <CloseYearSheet data={data} onClose={close} />;
     case 'complete':

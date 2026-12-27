@@ -3,7 +3,11 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 // Vitest globals are off, so Testing Library cannot register cleanup by itself.
-afterEach(cleanup);
+// And then what the app keeps on the device, so it does not reach the next test.
+afterEach(() => {
+  cleanup();
+  window.localStorage?.clear();
+});
 
 // One second, the default, is not enough for the first screen of a file on a busy machine.
 configure({ asyncUtilTimeout: 5000 });

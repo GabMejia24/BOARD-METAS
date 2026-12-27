@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { MarkOp } from '@/offline/queue';
 import type {
   Action,
   ActionLink,
@@ -473,12 +474,23 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
       await send(db.rpc('close_year', { p_plan: planId, p_expected_balance: expectedBalance }));
     },
 
-    markHabit: async (actionId: string, date: string) => {
-      await send(db.rpc('mark_habit', { p_action: actionId, p_date: date }));
+    /** Every mark and unmark. `secondsAgo` is how long ago it was tapped. */
+    syncMark: async (mark: MarkOp, secondsAgo: number) =>
+      (await send(
+        db.rpc('sync_mark', {
+          p_op: mark.op,
+          p_action: mark.actionId,
+          p_date: mark.date,
+          p_marked: mark.marked,
+          p_seconds_ago: secondsAgo,
+          p_after: mark.after,
+        }),
+      )) as 'applied' | 'superseded',
+    exportBackup: async () => await send(db.rpc('export_backup')),
+    noteBackup: async () => {
+      await send(db.rpc('note_backup'));
     },
-    unmarkHabit: async (actionId: string, date: string) => {
-      await send(db.rpc('unmark_habit', { p_action: actionId, p_date: date }));
-    },
+    lastBackup: async () => (await send(db.rpc('last_backup'))) as string | null,
     /** `expected` is what the person was told; the server refuses if it no longer holds. */
     completeObjective: async (actionId: string, expected: number) =>
       (await send(db.rpc('complete_objective', { p_action: actionId, p_expected: expected }))) as number,
