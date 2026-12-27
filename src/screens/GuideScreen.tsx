@@ -21,6 +21,7 @@ import {
   stepsOf,
 } from '@/plan/logic';
 import { clashesWith } from '@/plan/conflicts';
+import { usePlan } from '@/plan/PlanProvider';
 import { PlanGate } from '@/plan/PlanGate';
 import { SheetHost } from '@/plan/SheetHost';
 import { createExample, type Example, EXAMPLE_DUE_ON, exampleDraft, examplesOf } from '@/plan/suggestions';
@@ -139,6 +140,7 @@ function Nav({
 function VisionStep({ data, go }: StepProps) {
   const [vision, setVision] = useState(data.vision);
   const { busy, error, save } = useSave();
+  const { drafts } = usePlan();
 
   // Leaving this step creates the plan, so coming back resumes at the next one.
   function leave(text?: string) {
@@ -146,7 +148,12 @@ function VisionStep({ data, go }: StepProps) {
     if (data.plan && !changed) return go(2);
     void save(
       async (api) => {
-        if (changed) await api.saveVision(text);
+        if (changed) {
+          await drafts.inOrder('vision', async () => {
+            await api.saveVision(text);
+            drafts.discard('vision');
+          });
+        }
         if (!data.plan) await api.startPlan(CURRENT_YEAR, deviceTimeZone());
       },
       () => go(2),

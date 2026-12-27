@@ -12,9 +12,13 @@ import type {
   PointsItem,
   PointsWeek,
   Progress,
+  ReviewAnswers,
   Reward,
   Schedule,
   Step,
+  WeekHabit,
+  WeekReview,
+  YearSummary,
 } from '@/plan/types';
 import { DEFAULT_LEVEL, type ReminderLevel } from '@/push/levels';
 
@@ -109,6 +113,49 @@ type PointsItemRow =
   | { kind: 'objective'; action_id: string; title: string; icon: string; points: number; date: string }
   | { kind: 'redemption'; title: string; points: number; date: string };
 type PointsWeekRow = { week_start: string; total: number; items: PointsItemRow[] };
+
+type WeekReviewRow = {
+  week_start: string;
+  first_week: string;
+  last_week: string;
+  ended: boolean;
+  final: boolean;
+  points: number;
+  habits: (Omit<WeekHabit, 'actionId' | 'mandalaId'> & { action_id: string; mandala_id: string })[];
+  hardest: string | null;
+  review: ReviewAnswers | null;
+};
+type YearSummaryRow = {
+  marks: number;
+  complete_weeks: number;
+  earned: number;
+  spent: number;
+  balance: number;
+  objectives_done: number;
+  objectives_total: number;
+  seals: number;
+  months_lit: number;
+  redemptions: number;
+  can_close: boolean;
+  closes_on: string;
+  closed_at: string | null;
+};
+
+const toWeekReview = (row: WeekReviewRow): WeekReview => ({
+  weekStart: row.week_start,
+  firstWeek: row.first_week,
+  lastWeek: row.last_week,
+  ended: row.ended,
+  final: row.final,
+  points: row.points,
+  habits: row.habits.map(({ action_id, mandala_id, ...habit }) => ({
+    ...habit,
+    actionId: action_id,
+    mandalaId: mandala_id,
+  })),
+  hardest: row.hardest,
+  review: row.review,
+});
 
 const toProgress = (row: ProgressRow): Progress => ({
   today: row.today,
@@ -387,6 +434,44 @@ export function createPlanApi(db: DataClient, alive: () => boolean = () => true)
         total: week.total,
         items: week.items.map(toPointsItem),
       })),
+
+    /** Without a week the server picks one. */
+    loadWeekReview: async (planId: string, week: string | null) =>
+      toWeekReview((await send(db.rpc('week_review', { p_plan: planId, p_week: week }))) as WeekReviewRow),
+    /** An answer left out stays as saved, so what another device wrote is not overwritten. */
+    saveReview: async (planId: string, week: string, changes: Partial<ReviewAnswers>) => {
+      await send(
+        db.rpc('save_review', {
+          p_plan: planId,
+          p_week: week,
+          p_worked: changes.worked ?? null,
+          p_hindered: changes.hindered ?? null,
+          p_adjust: changes.adjust ?? null,
+        }),
+      );
+    },
+    loadYearSummary: async (planId: string): Promise<YearSummary> => {
+      const row = (await send(db.rpc('year_summary', { p_plan: planId }))) as YearSummaryRow;
+      return {
+        marks: row.marks,
+        completeWeeks: row.complete_weeks,
+        earned: row.earned,
+        spent: row.spent,
+        balance: row.balance,
+        objectivesDone: row.objectives_done,
+        objectivesTotal: row.objectives_total,
+        seals: row.seals,
+        monthsLit: row.months_lit,
+        redemptions: row.redemptions,
+        canClose: row.can_close,
+        closesOn: row.closes_on,
+        closedAt: row.closed_at,
+      };
+    },
+    /** `expectedBalance` is what the person was shown. */
+    closeYear: async (planId: string, expectedBalance: number) => {
+      await send(db.rpc('close_year', { p_plan: planId, p_expected_balance: expectedBalance }));
+    },
 
     markHabit: async (actionId: string, date: string) => {
       await send(db.rpc('mark_habit', { p_action: actionId, p_date: date }));

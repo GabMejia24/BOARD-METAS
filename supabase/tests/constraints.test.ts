@@ -27,6 +27,8 @@ const action = (
 
 const objective = { kind: 'objective', due: '2027-12-31', size: 'medium' };
 
+const REVIEW = 'insert into public.weekly_reviews (user_id, plan_id, week_start) values ($1, $2, $3)';
+
 async function violates(sql: string, params: unknown[], constraint: string, code = '23514') {
   await fails(context().db, 'superuser', sql, params, code, constraint);
 }
@@ -203,10 +205,9 @@ describe('habit schedules', () => {
 
 describe('other limits', () => {
   it('a review starts on a Monday and is unique per week', async () => {
-    const sql = 'insert into public.weekly_reviews (user_id, plan_id, week_start) values ($1, $2, $3)';
     const { plan } = context().data.y2027;
-    await violates(sql, [USER_A, plan, '2027-02-02'], 'weekly_reviews_week_start_check');
-    await violates(sql, [USER_A, plan, '2027-01-04'], 'weekly_reviews_plan_id_week_start_key', '23505');
+    await violates(REVIEW, [USER_A, plan, '2027-02-02'], 'weekly_reviews_week_start_check');
+    await violates(REVIEW, [USER_A, plan, '2027-01-04'], 'weekly_reviews_plan_id_week_start_key', '23505');
   });
 
   it('a pause does not end before it starts', async () => {
@@ -297,29 +298,20 @@ describe('dates are finite', () => {
       'P0001',
       'due_on_outside_plan_year',
     );
-    await fails(
-      db,
-      a,
-      'insert into public.weekly_reviews (plan_id, week_start) values ($1, $2)',
-      [data.y2027.plan, value],
-      'P0001',
-      'week_outside_plan_year',
-    );
+    await violates(REVIEW, [USER_A, data.y2027.plan, value], 'week_outside_plan_year', 'P0001');
   });
 });
 
 describe('dates belong to the plan year', () => {
-  const REVIEW = 'insert into public.weekly_reviews (plan_id, week_start) values ($1, $2)';
-
   it.each(['2026-12-28', '2027-12-27'])('accepts the review week %s', async (week) => {
     const { db, data } = context();
     await db.query('delete from public.weekly_reviews where plan_id = $1', [data.y2027.plan]);
-    await run(db, a, REVIEW, [data.y2027.plan, week]);
+    await db.query(REVIEW, [USER_A, data.y2027.plan, week]);
   });
 
   it.each(['2026-12-21', '2028-01-03'])('rejects the review week %s', async (week) => {
-    const { db, data } = context();
-    await fails(db, a, REVIEW, [data.y2027.plan, week], 'P0001', 'week_outside_plan_year');
+    const { data } = context();
+    await violates(REVIEW, [USER_A, data.y2027.plan, week], 'week_outside_plan_year', 'P0001');
   });
 
   const insertAction = (kind: 'habit' | 'objective', startsOn: string, due: string | null) => {

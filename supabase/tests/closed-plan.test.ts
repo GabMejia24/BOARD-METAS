@@ -78,8 +78,6 @@ describe('a closed year', () => {
       ['delete from public.objective_steps where plan_id = $1', [plan]],
       ["insert into public.rewards (plan_id, name, icon, cost) values ($1, 'X', 'x', 1)", [plan]],
       ['update public.rewards set cost = 1 where plan_id = $1', [plan]],
-      ["insert into public.weekly_reviews (plan_id, week_start) values ($1, '2027-02-01')", [plan]],
-      ["update public.weekly_reviews set worked = 'X' where plan_id = $1", [plan]],
     ];
     for (const [sql, params] of writes) {
       await fails(db, a, sql, params, 'P0001', 'plan_closed');

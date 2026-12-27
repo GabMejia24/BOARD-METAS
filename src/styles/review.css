@@ -1,0 +1,297 @@
+/* Review, vision and years. Colours come from tokens.css. */
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.week-nav h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.125rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.week-nav button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.week-nav button:disabled {
+  opacity: 0.35;
+}
+
+/* Large text on a phone: the dates take the whole line, above the arrows. */
+@media (max-width: 18em) {
+  .week-nav {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .week-nav h2 {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+.review > .card,
+.week-body > .card {
+  margin-top: 14px;
+}
+
+.week-body.switched {
+  animation: appear var(--motion-slow) var(--ease) backwards;
+}
+
+/* Label and number, one per line. */
+.figures {
+  margin: 0;
+}
+
+.figures div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.figures div:first-child {
+  padding-top: 0;
+}
+
+.figures div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.figures dd {
+  margin: 0 0 0 auto;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-card {
+  margin-top: 14px;
+}
+
+.week-habits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-habits > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* With large text the count drops below the name instead of squeezing it. */
+.week-habit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.week-habit > svg {
+  flex: none;
+  font-size: 24px;
+}
+
+.week-habit .what {
+  flex-basis: 6em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tally {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tally.met {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-days.letters {
+  margin: 0;
+  padding: 12px 0 8px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* Each state has its own shape, so colour is never the only difference. */
+.day-mark {
+  position: relative;
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+/* Done: filled, with a tick. */
+.day-mark.done {
+  background: var(--seal);
+}
+
+.day-mark.done::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 5px;
+  width: 8px;
+  height: 4px;
+  border-bottom: 2px solid var(--sheet);
+  border-left: 2px solid var(--sheet);
+  transform: rotate(-45deg);
+}
+
+/* Missed: an empty ring. */
+.day-mark.missed {
+  border: 2px solid var(--field-border);
+}
+
+/* Still open: a dashed ring. */
+.day-mark.open {
+  border: 2px dashed var(--outline);
+}
+
+/* Not due: a short line. */
+.day-mark.none::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 6px;
+  width: 8px;
+  height: 2px;
+  background: var(--outline);
+}
+
+.hardest-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.hardest-name svg {
+  flex: none;
+  font-size: 24px;
+}
+
+.hardest-name .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hardest-name + p {
+  margin-top: 4px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.choices .button,
+.card .choices .button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  padding: 8px 6px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.screen .stack.questions {
+  margin-top: 0;
+}
+
+.saved {
+  padding: 0 4px;
+  font-weight: 650;
+}
+
+.saved:not(:empty) {
+  padding-top: 14px;
+}
+
+.answers div + div {
+  margin-top: 14px;
+}
+
+.answers h3 {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.answers p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.field textarea.vision-text {
+  line-height: 1.45;
+}
+
+.vision-card {
+  display: block;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.vision-card .more {
+  display: block;
+  margin-top: 10px;
+  color: var(--link);
+  font-weight: 600;
+}
+
+.closes {
+  margin-top: 14px;
+}
+
+/* Inside a sheet the figures get their own card. */
+.sheet-figures {
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+}

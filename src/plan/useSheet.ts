@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import type { Frequency } from '@/plan/types';
 
 export type SheetRequest =
   | { type: 'goal'; mandalaId: string }
@@ -12,7 +13,8 @@ export type SheetRequest =
   | { type: 'newAction'; areaId: string; position: number }
   | { type: 'suggestion'; areaId: string; kind: 'habit' | 'objective'; title: string }
   | { type: 'editAction'; actionId: string }
-  | { type: 'frequency'; actionId: string }
+  /** `proposal` comes already chosen, and can be changed before saving. */
+  | { type: 'frequency'; actionId: string; proposal?: Frequency }
   | { type: 'move'; actionId: string }
   | { type: 'remove'; actionId: string }
   | { type: 'archived'; areaId?: string }
@@ -23,6 +25,7 @@ export type SheetRequest =
   | { type: 'redeem'; rewardId: string }
   | { type: 'archivedRewards' }
   | { type: 'points' }
+  | { type: 'closeYear' }
   | { type: 'complete'; actionId: string }
   | { type: 'pause'; actionId: string };
 

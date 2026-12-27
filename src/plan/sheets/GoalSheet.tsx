@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { CURRENT_YEAR, LAST_YEAR } from '@/lib/edition';
 import { ErrorText, SaveButton, TextField, useSuggestedIcon } from '@/plan/fields';
 import { activeMandalas } from '@/plan/logic';
+import { usePlan } from '@/plan/PlanProvider';
 import type { PlanData } from '@/plan/types';
 import { useSave } from '@/plan/useSave';
 import { IconPicker } from '@/ui/IconPicker';
@@ -26,6 +27,7 @@ export function GoalSheet({ data, mandalaId, onClose, onArchive }: Props) {
   const [goal, setGoal] = useState(opened.goal);
   const [vision, setVision] = useState(opened.vision);
   const { busy, error, setError, save } = useSave();
+  const { drafts } = usePlan();
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -40,7 +42,13 @@ export function GoalSheet({ data, mandalaId, onClose, onArchive }: Props) {
     if (changes.goal === '') return setError('Escribe tu meta. Una frase basta.');
     void save(async (api) => {
       if (Object.keys(changes).length > 0) await api.updateMandala(mandalaId, changes);
-      if (vision !== opened.vision) await api.saveVision(vision.trim());
+      if (vision !== opened.vision) {
+        await drafts.inOrder('vision', async () => {
+          await api.saveVision(vision.trim());
+          // What was left unsaved on the vision page is older than this.
+          drafts.discard('vision');
+        });
+      }
     }, onClose);
   }
 

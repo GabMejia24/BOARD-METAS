@@ -8,6 +8,9 @@ const UNKNOWN = 'No se pudo guardar. Inténtalo de nuevo en un momento.';
 const MESSAGES: Record<string, string> = {
   not_found: 'Eso ya no está. Revisa la pantalla e inténtalo otra vez.',
   plan_closed: 'Este año está cerrado y ya no se puede cambiar.',
+  invalid_week: 'Esa semana no se puede ver. Elige otra.',
+  close_too_early: 'Todavía no se puede cerrar el año. Podrás desde el 2 de enero.',
+  balance_changed: 'Tus puntos cambiaron. Revisa el saldo y confirma otra vez.',
   other_year_open: 'Tienes otro año sin cerrar. Ciérralo antes de preparar este.',
   year_not_available: 'Todavía no puedes preparar ese año. Vuelve más adelante.',
   plan_incomplete: 'Faltan cosas: escribe tu meta, añade una acción y un premio.',

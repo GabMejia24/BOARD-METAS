@@ -22,10 +22,6 @@ const WRITES: Record<string, { insert: string[]; update: string[] }> = {
     insert: ['action_id', 'plan_id', 'position', 'title'],
     update: ['done', 'title'],
   },
-  weekly_reviews: {
-    insert: ['adjust', 'hindered', 'plan_id', 'week_start', 'worked'],
-    update: ['adjust', 'hindered', 'worked'],
-  },
 };
 
 /** Tables only the server (service_role) reads. */
@@ -41,6 +37,7 @@ const CALLABLE = [
   'archive_action',
   'archive_reward',
   'claim_reminders',
+  'close_year',
   'complete_objective',
   'create_habit',
   'create_mandala',
@@ -69,11 +66,14 @@ const CALLABLE = [
   'restore_mandala',
   'restore_reward',
   'resume_habit',
+  'save_review',
   'set_action_link',
   'set_habit_frequency',
   'start_plan',
   'undo_redemption',
   'unmark_habit',
+  'week_review',
+  'year_summary',
 ];
 
 /** The ones signed-in users may not call. */
@@ -308,7 +308,6 @@ describe('writes a signed-in user can make', () => {
     await run(db, a, "insert into public.rewards (plan_id, name, icon, cost) values ($1, 'Cena', 'food', 1500)", [
       plan,
     ]);
-    await run(db, a, "insert into public.weekly_reviews (plan_id, week_start) values ($1, '2027-01-11')", [plan]);
     expect([...area.rows, ...step.rows]).toEqual([{ user_id: USER_A }, { user_id: USER_A }]);
     const updated = await run(db, a, "update public.year_plans set central_goal = 'Otra' where id = $1", [plan]);
     expect(updated.affected).toBe(1);
@@ -350,6 +349,8 @@ describe('writes a signed-in user can make', () => {
     ['insert into public.habit_pauses default values', 'habit_pauses'],
     ['insert into public.habit_seals default values', 'habit_seals'],
     ['insert into public.processed_ops default values', 'processed_ops'],
+    ['insert into public.weekly_reviews default values', 'weekly_reviews'],
+    ["update public.weekly_reviews set worked = 'X'", 'weekly_reviews'],
     ['truncate public.areas', 'areas'],
     ['select p256dh from public.push_devices', 'push_devices'],
     ['select * from public.push_config', 'push_config'],
@@ -365,7 +366,6 @@ describe('writing into the plan of another account', () => {
   const attempts = [
     ['areas', "insert into public.areas (plan_id, position, name, icon) values ($1, 2, 'X', 'x')"],
     ['rewards', "insert into public.rewards (plan_id, name, icon, cost) values ($1, 'X', 'x', 1)"],
-    ['weekly_reviews', "insert into public.weekly_reviews (plan_id, week_start) values ($1, '2027-02-01')"],
   ] as const;
 
   it.each(attempts)('B cannot insert into %s of A with its own user_id', async (table, sql) => {

@@ -67,6 +67,7 @@ export function TodayScreen() {
         {(loaded) => (
           <>
             <Today data={loaded} show={sheets.show} />
+            <CloseYearLink data={loaded} />
             <SheetHost data={loaded} {...sheets} />
           </>
         )}
@@ -97,6 +98,16 @@ function Today({ data, show }: { data: PlanData; show: Show }) {
     );
   }
   return <OpenDay data={data} progress={data.progress} show={show} />;
+}
+
+/** The year can be closed from January 2 of the next one. */
+function CloseYearLink({ data }: { data: PlanData }) {
+  if (data.plan?.status !== 'active' || (data.progress?.today ?? '') < `${CURRENT_YEAR + 1}-01-02`) return null;
+  return (
+    <Link className="paused" to="/anos">
+      Ya puedes cerrar {CURRENT_YEAR}
+    </Link>
+  );
 }
 
 function NotStarted({ data, startsOn }: { data: PlanData; startsOn: string }) {

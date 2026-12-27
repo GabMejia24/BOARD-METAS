@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CURRENT_YEAR } from '@/lib/edition';
 import { createPlanApi, type DataClient, type PlanApi } from '@/plan/api';
+import { createDraftStore, type DraftStore } from '@/plan/drafts';
 import { deviceTimeZone, todayIn } from '@/plan/dates';
 import { errorMessage, NEEDS_CONNECTION, REFRESHED } from '@/plan/messages';
 import type { PlanData } from '@/plan/types';
@@ -37,6 +38,8 @@ type PlanContextValue = {
   /** Said once to screen readers. */
   announcement: string;
   announce: (text: string) => void;
+  /** What was typed and not saved yet. It lasts as long as this account stays in. */
+  drafts: DraftStore;
 };
 
 export const markKey = (actionId: string, date: string) => `${actionId}|${date}`;
@@ -64,6 +67,7 @@ export function PlanProvider({ client, children }: { client: DataClient; childre
   const latest = useRef<Promise<boolean>>(Promise.resolve(false));
   const stale = useRef(false);
   const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const [drafts] = useState(createDraftStore);
   const [markError, setMarkError] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -202,8 +206,9 @@ export function PlanProvider({ client, children }: { client: DataClient; childre
       dismissMarkError,
       announcement,
       announce: setAnnouncement,
+      drafts,
     }),
-    [state, retry, run, read, mark, marks, markError, dismissMarkError, announcement],
+    [state, retry, run, read, mark, marks, markError, dismissMarkError, announcement, drafts],
   );
 
   return <PlanContext value={value}>{children}</PlanContext>;

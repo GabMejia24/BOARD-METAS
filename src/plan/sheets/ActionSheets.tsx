@@ -25,12 +25,12 @@ import { Sheet } from '@/ui/Sheet';
 
 type Props = { data: PlanData; action: Action; onClose: () => void };
 
-export function FrequencySheet({ data, action, onClose }: Props) {
+export function FrequencySheet({ data, action, proposal, onClose }: Props & { proposal?: Frequency }) {
   const deviceDay = useToday(data.plan?.timezone ?? deviceTimeZone());
   const today = data.progress?.today ?? deviceDay;
   const { current, pending } = frequencyState(data.schedules, action.id, today);
   const [value, setValue] = useState<Frequency>(
-    () => (pending ?? current)?.frequency ?? { mode: 'times', times: 3 },
+    () => proposal ?? (pending ?? current)?.frequency ?? { mode: 'times', times: 3 },
   );
   const { read } = usePlan();
   // undefined: still asking. null: no Monday left this year.

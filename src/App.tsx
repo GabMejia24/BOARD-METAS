@@ -17,6 +17,7 @@ import { RewardsScreen } from '@/screens/RewardsScreen';
 import { SettingsScreen } from '@/screens/SettingsScreen';
 import { SetupScreen } from '@/screens/SetupScreen';
 import { TodayScreen } from '@/screens/TodayScreen';
+import { VisionScreen } from '@/screens/VisionScreen';
 import { YearsScreen } from '@/screens/YearsScreen';
 import { Shell } from '@/shell/Shell';
 
@@ -75,6 +76,7 @@ function Screens({ client, allowSignup }: { client: DataClient; allowSignup: boo
           <Route path="/premios" element={<RewardsScreen />} />
           <Route path="/revision" element={<ReviewScreen />} />
           <Route path="/anos" element={<YearsScreen />} />
+          <Route path="/vision" element={<VisionScreen />} />
           <Route path="/ajustes" element={<SettingsScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

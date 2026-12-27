@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { CURRENT_YEAR, LAST_YEAR } from '@/lib/edition';
 import { ClashList } from '@/plan/ClashList';
 import { findClashes, ratedActions } from '@/plan/conflicts';
@@ -57,6 +58,9 @@ export function Detail({ data, mandala, selection, show }: Props) {
         {!!data.progress?.center && <p className="muted">Avance de tu año: {percent(data.progress.center)}</p>}
         <h3>Visión {LAST_YEAR}</h3>
         <p className="name muted">{data.vision || 'Todavía sin escribir.'}</p>
+        <Link className="link as-link" to="/vision">
+          Abrir mi visión
+        </Link>
         <div className="buttons">
           <button
             className="button secondary"

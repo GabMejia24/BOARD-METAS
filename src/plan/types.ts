@@ -144,3 +144,51 @@ export type PointsItem =
   | { kind: 'redemption'; title: string; points: number; date: string };
 
 export type PointsWeek = { weekStart: string; total: number; items: PointsItem[] };
+
+export type DayMark = 'done' | 'missed' | 'open' | 'none';
+
+export type WeekHabit = {
+  actionId: string;
+  title: string;
+  icon: string;
+  mandalaId: string;
+  archived: boolean;
+  mode: 'days' | 'times';
+  expected: number;
+  done: number;
+  complete: boolean;
+  /** Monday to Sunday. */
+  days: DayMark[];
+};
+
+export type ReviewAnswers = { worked: string; hindered: string; adjust: string };
+
+export type WeekReview = {
+  weekStart: string;
+  firstWeek: string;
+  lastWeek: string;
+  ended: boolean;
+  /** Nothing of the week can be corrected any more. */
+  final: boolean;
+  points: number;
+  habits: WeekHabit[];
+  /** The habit that cost the most, if the server says one. */
+  hardest: string | null;
+  review: ReviewAnswers | null;
+};
+
+export type YearSummary = {
+  marks: number;
+  completeWeeks: number;
+  earned: number;
+  spent: number;
+  balance: number;
+  objectivesDone: number;
+  objectivesTotal: number;
+  seals: number;
+  monthsLit: number;
+  redemptions: number;
+  canClose: boolean;
+  closesOn: string;
+  closedAt: string | null;
+};

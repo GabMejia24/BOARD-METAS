@@ -6,6 +6,7 @@ import { EditActionSheet } from '@/plan/sheets/EditActionSheet';
 import { GoalSheet } from '@/plan/sheets/GoalSheet';
 import { NewActionSheet } from '@/plan/sheets/NewActionSheet';
 import { ClashesSheet, LinkSheet } from '@/plan/sheets/ClashSheets';
+import { CloseYearSheet } from '@/plan/sheets/CloseYearSheet';
 import { CompleteSheet } from '@/plan/sheets/CompleteSheet';
 import { NewMandalaSheet, RemoveMandalaSheet } from '@/plan/sheets/MandalaSheets';
 import { PauseSheet } from '@/plan/sheets/PauseSheet';
@@ -27,9 +28,17 @@ function WithAction({ data, id, children }: { data: PlanData; id: string; childr
 type Props = { data: PlanData } & ReturnType<typeof useSheet>;
 
 export function SheetHost({ data, sheet, show, close }: Props) {
+  // The closing sheet opens only over an active year, and stays up to close itself once closed.
+  // One left in the history, maybe by another account, is not mounted.
+  const closing = useRef(false);
+  if (sheet?.type !== 'closeYear') closing.current = false;
+  else if (data.plan?.status === 'active') closing.current = true;
   if (!sheet) return null;
+  if (sheet.type === 'closeYear') {
+    if (!closing.current || !data.plan) return null;
+  }
   // Nothing of a closed year is edited; only the vision, and the archive and points can be read.
-  if (data.plan?.status === 'closed' && !['goal', 'archived', 'points'].includes(sheet.type)) return null;
+  else if (data.plan?.status === 'closed' && !['goal', 'archived', 'points'].includes(sheet.type)) return null;
   return <Content key={JSON.stringify(sheet)} data={data} sheet={sheet} show={show} close={close} />;
 }
 
@@ -77,7 +86,9 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
     case 'editAction':
       return forAction(sheet.actionId, (action) => <EditActionSheet data={data} action={action} onClose={close} />);
     case 'frequency':
-      return forAction(sheet.actionId, (action) => <FrequencySheet data={data} action={action} onClose={close} />);
+      return forAction(sheet.actionId, (action) => (
+        <FrequencySheet data={data} action={action} proposal={sheet.proposal} onClose={close} />
+      ));
     case 'move':
       return forAction(sheet.actionId, (action) => <MoveSheet data={data} action={action} onClose={close} />);
     case 'remove':
@@ -104,6 +115,8 @@ function Content({ data, sheet, show, close }: Props & { sheet: SheetRequest }) 
       return <ArchivedRewardsSheet data={data} onClose={close} />;
     case 'points':
       return <PointsSheet data={data} onClose={close} />;
+    case 'closeYear':
+      return <CloseYearSheet data={data} onClose={close} />;
     case 'complete':
       return forAction(sheet.actionId, (action) => <CompleteSheet data={data} action={action} onClose={close} />);
     case 'pause':

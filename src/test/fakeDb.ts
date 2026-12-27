@@ -16,7 +16,7 @@ export const FAKE_PUBLIC_KEY = 'BAECAwQF';
 const TABLES = [
   'vision', 'year_plans', 'mandalas', 'action_links', 'areas', 'actions', 'habit_schedules', 'habit_logs', 'objective_steps', 'rewards',
   'redemptions',
-  'reminder_settings', 'push_devices',
+  'reminder_settings', 'push_devices', 'week_reviews',
 ] as const;
 type Table = (typeof TABLES)[number];
 
@@ -37,6 +37,9 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     pace: { weekly: 100, basis: 'recent' } as { weekly: number; basis: 'recent' | 'planned' },
     /** Changes what plan_progress answers, for what the fake does not work out. */
     adjust: null as ((progress: FakeProgress) => void) | null,
+    /** The same for week_review and year_summary. */
+    adjustWeek: null as ((week: FakeWeek) => void) | null,
+    adjustYear: null as ((summary: FakeSummary) => void) | null,
   };
   const pauses = new Map<string, { starts_on: string; ends_on: string }>();
   /** `redeem_reward` requests already answered, kept even when the redemption is undone. */
@@ -347,7 +350,136 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     return result;
   }
 
+  /** The weeks that can be seen, and the one shown when none is asked for. */
+  function weeks(planId: unknown, asked: unknown) {
+    const plan = find('year_plans', planId);
+    if (plan.status === 'preparation') raise('plan_not_active');
+    const today = now(plan);
+    if (today < String(plan.starts_on)) raise('year_not_started');
+    const end = `${plan.year}-12-31`;
+    const firstWeek = mondayOf(String(plan.starts_on));
+    const lastWeek = mondayOf(today < end ? today : end);
+    let initial = isoWeekday(today) === 7 ? mondayOf(today) : addDays(mondayOf(today), -7);
+    initial = initial < firstWeek ? firstWeek : initial > lastWeek ? lastWeek : initial;
+    const week = (asked as string | null) ?? initial;
+    if (week !== mondayOf(week) || week < firstWeek || week > lastWeek) raise('invalid_week');
+    return { plan, today, week, firstWeek, lastWeek, initial };
+  }
+
+  /** A simplified week: a habit's days and counts, without pauses. */
+  function weekReview(args: Row): FakeWeek {
+    const { plan, today, week, firstWeek, lastWeek, initial } = weeks(args.p_plan, args.p_week);
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+    let marks = 0;
+    const habits = tables.actions
+      .filter((a) => a.plan_id === plan.id && a.kind === 'habit')
+      .flatMap((action) => {
+        const schedule = tables.habit_schedules
+          .filter((s) => s.action_id === action.id && String(s.effective_from) <= dates[6]!)
+          .sort((a, b) => String(a.effective_from).localeCompare(String(b.effective_from)))
+          .at(-1);
+        if (!schedule) return [];
+        const byDays = schedule.mode === 'days';
+        const inRange = (d: string) => d >= String(plan.starts_on) && d <= `${plan.year}-12-31` && !action.archived_at;
+        const scheduled = (d: string) => byDays && inRange(d) && (schedule.weekdays as number[]).includes(isoWeekday(d));
+        const days = dates.map((date) => {
+          if (isMarked(action.id, date)) return 'done' as const;
+          if (!scheduled(date)) return 'none' as const;
+          return date >= addDays(today, -1) ? ('open' as const) : ('missed' as const);
+        });
+        const made = days.filter((d) => d === 'done').length;
+        marks += made;
+        const expected = byDays ? dates.filter(scheduled).length : action.archived_at ? 0 : Number(schedule.times);
+        if (!expected && !made) return [];
+        const area = find('areas', action.area_id);
+        return [
+          {
+            action_id: action.id as string,
+            title: action.title as string,
+            icon: action.icon as string,
+            mandala_id: area.mandala_id as string,
+            archived: action.archived_at != null,
+            mode: schedule.mode as 'days' | 'times',
+            expected,
+            done: expected ? Math.min(made, expected) : made,
+            complete: expected > 0 && made >= expected,
+            days,
+          },
+        ];
+      });
+    const ended = dates[6]! < today;
+    const rate = (h: (typeof habits)[number]) => h.done / h.expected;
+    const hardest = ended
+      ? habits
+          .filter((h) => !h.archived && h.expected >= 2 && rate(h) < 2 / 3)
+          .sort((a, b) => rate(a) - rate(b) || b.expected - b.done - (a.expected - a.done))[0]
+      : undefined;
+    const row = tables.week_reviews.find((r) => r.plan_id === plan.id && r.week_start === week);
+    const result: FakeWeek = {
+      week_start: week,
+      first_week: firstWeek,
+      last_week: lastWeek,
+      default_week: initial,
+      ended,
+      final: addDays(week, 7) < today,
+      points: 10 * marks,
+      habits,
+      hardest: hardest?.action_id ?? null,
+      review: row
+        ? { worked: row.worked as string, hindered: row.hindered as string, adjust: row.adjust as string }
+        : null,
+    };
+    settings.adjustWeek?.(result);
+    return result;
+  }
+
+  function yearSummary(planId: unknown): FakeSummary {
+    const plan = find('year_plans', planId);
+    const reached = progress(planId);
+    const objectives = tables.actions.filter(
+      (a) => a.plan_id === planId && a.kind === 'objective' && (!a.archived_at || a.completed_on),
+    );
+    const closesOn = `${Number(plan.year) + 1}-01-02`;
+    const result: FakeSummary = {
+      marks: tables.habit_logs.filter((l) => l.plan_id === planId).length,
+      complete_weeks: 0,
+      earned: reached.points.earned,
+      spent: reached.points.spent,
+      balance: reached.points.balance,
+      objectives_done: objectives.filter((a) => a.completed_on).length,
+      objectives_total: objectives.length,
+      seals: reached.habits.filter((h) => h.sealed).length,
+      months_lit: reached.habits.flatMap((h) => h.months).filter((m) => m === 'lit').length,
+      redemptions: tables.redemptions.filter((r) => r.plan_id === planId).length,
+      can_close: plan.status === 'active' && now(plan) >= closesOn,
+      closes_on: closesOn,
+      closed_at: (plan.closed_at as string | null) ?? null,
+    };
+    settings.adjustYear?.(result);
+    return result;
+  }
+
   const functions: Record<string, (args: Row) => unknown> = {
+    week_review: weekReview,
+    save_review(args) {
+      const { plan, week } = weeks(args.p_plan, args.p_week);
+      if (plan.status === 'closed') raise('plan_closed');
+      const sent = { worked: args.p_worked, hindered: args.p_hindered, adjust: args.p_adjust };
+      const given = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== null));
+      if (!Object.keys(given).length) return;
+      const row = tables.week_reviews.find((r) => r.plan_id === plan.id && r.week_start === week);
+      if (row) Object.assign(row, given);
+      else tables.week_reviews.push({ plan_id: plan.id, week_start: week, worked: '', hindered: '', adjust: '', ...given });
+    },
+    year_summary: (args) => yearSummary(args.p_plan),
+    close_year(args) {
+      const plan = find('year_plans', args.p_plan);
+      if (plan.status === 'closed') raise('plan_closed');
+      if (plan.status !== 'active') raise('plan_not_active');
+      if (now(plan) < `${Number(plan.year) + 1}-01-02`) raise('close_too_early');
+      if (progress(plan.id).points.balance !== args.p_expected_balance) raise('balance_changed');
+      Object.assign(plan, { status: 'closed', closed_at: new Date().toISOString() });
+    },
     register_device(args) {
       if (!String(args.p_endpoint).startsWith('https://')) raise('invalid_device');
       const own = tables.push_devices.find((d) => d.endpoint === args.p_endpoint);
@@ -616,7 +748,7 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
     },
   };
 
-  const READS = ['plan_progress', 'points_history', 'points_pace'];
+  const READS = ['plan_progress', 'points_history', 'points_pace', 'week_review', 'year_summary'];
   const rpc = vi.fn((name: string, args: Row) =>
     answer('rpc', name, () => {
       if (!READS.includes(name)) writes.push({ verb: 'rpc', target: name, payload: args });
@@ -668,6 +800,46 @@ export function createFakeDb(seed: Partial<Record<Table, Row[]>> = {}) {
 }
 
 export type FakeDb = ReturnType<typeof createFakeDb>;
+
+export type FakeWeek = {
+  week_start: string;
+  first_week: string;
+  last_week: string;
+  default_week: string;
+  ended: boolean;
+  final: boolean;
+  points: number;
+  habits: {
+    action_id: string;
+    title: string;
+    icon: string;
+    mandala_id: string;
+    archived: boolean;
+    mode: 'days' | 'times';
+    expected: number;
+    done: number;
+    complete: boolean;
+    days: ('done' | 'missed' | 'open' | 'none')[];
+  }[];
+  hardest: string | null;
+  review: { worked: string; hindered: string; adjust: string } | null;
+};
+
+export type FakeSummary = {
+  marks: number;
+  complete_weeks: number;
+  earned: number;
+  spent: number;
+  balance: number;
+  objectives_done: number;
+  objectives_total: number;
+  seals: number;
+  months_lit: number;
+  redemptions: number;
+  can_close: boolean;
+  closes_on: string;
+  closed_at: string | null;
+};
 
 export type FakeProgress = {
   today: string;
